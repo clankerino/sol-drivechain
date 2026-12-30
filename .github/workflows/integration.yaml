@@ -9,7 +9,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  AGAVE_TAG: v4.2.2
+  AGAVE_TAG: v4.5.2
   ECASH_CHANNEL: alphanet
 
 jobs:
@@ -29,7 +29,7 @@ jobs:
 
       - name: Install the Agave CLI
         run: |
-          sh -c "$(curl -sSfL https://release.anza.xyz/v4.2.2/install)"
+          sh -c "$(curl -sSfL https://release.anza.xyz/v4.5.2/install)"
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
 
       - name: Install the build dependencies
@@ -120,7 +120,7 @@ jobs:
 
       - name: Install the Agave CLI
         run: |
-          sh -c "$(curl -sSfL https://release.anza.xyz/v4.2.2/install)"
+          sh -c "$(curl -sSfL https://release.anza.xyz/v4.5.2/install)"
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
 
       - name: Install the build dependencies

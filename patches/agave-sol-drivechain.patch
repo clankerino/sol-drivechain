@@ -1,39 +1,47 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 96da5bb..3336c74 100644
+index bb23896..a3336a6 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -279,6 +279,7 @@ name = "agave-reserved-account-keys"
- version = "4.2.2"
+@@ -355,6 +355,7 @@ name = "agave-reserved-account-keys"
+ version = "4.5.2"
  dependencies = [
   "agave-feature-set",
 + "sol-drivechain-bmm",
-  "solana-frozen-abi",
-  "solana-frozen-abi-macro",
   "solana-message",
-@@ -413,6 +414,7 @@ dependencies = [
+  "solana-pubkey 4.4.0",
+  "solana-sdk-ids",
+@@ -502,6 +503,7 @@ dependencies = [
   "serde",
   "serde_json",
   "serde_yaml",
 + "sol-drivechain-bmm",
-  "solana-account 4.3.1",
-  "solana-account-decoder",
+  "solana-account",
   "solana-accounts-db",
-@@ -6978,6 +6980,23 @@ dependencies = [
+  "solana-clap-utils",
+@@ -3658,6 +3660,7 @@ dependencies = [
+  "http 1.5.0",
+  "http-body 1.0.1",
+  "httparse",
++ "httpdate",
+  "itoa",
+  "pin-project-lite",
+  "smallvec",
+@@ -7005,6 +7008,23 @@ dependencies = [
   "sha1",
  ]
  
 +[[package]]
 +name = "sol-drivechain-bmm"
-+version = "4.2.2"
++version = "4.5.2"
 +dependencies = [
 + "bs58",
 + "hex",
 + "log",
 + "prost 0.14.4",
 + "serde_json",
-+ "solana-pubkey 4.2.0",
++ "solana-pubkey 4.4.0",
 + "solana-sha256-hasher",
-+ "thiserror 2.0.18",
++ "thiserror 2.0.21",
 + "tokio",
 + "tonic",
 + "tonic-prost",
@@ -41,103 +49,119 @@ index 96da5bb..3336c74 100644
 +
  [[package]]
  name = "solana-account"
- version = "3.4.0"
-@@ -8074,6 +8093,7 @@ dependencies = [
-  "shaq",
+ version = "5.1.1"
+@@ -8027,6 +8047,7 @@ dependencies = [
   "signal-hook",
   "slab",
+  "smallvec",
 + "sol-drivechain-bmm",
-  "solana-account 4.3.1",
+  "solana-account",
   "solana-accounts-db",
   "solana-address-lookup-table-interface",
-@@ -8515,6 +8535,10 @@ version = "4.2.2"
+@@ -8467,6 +8488,10 @@ name = "solana-fee"
+ version = "4.5.2"
  dependencies = [
-  "agave-feature-set",
   "solana-fee-structure",
-+ "solana-instruction",
++ "solana-instruction 4.0.0",
 + "solana-message",
-+ "solana-pubkey 4.2.0",
++ "solana-pubkey 4.4.0",
 + "solana-sdk-ids",
   "solana-svm-transaction",
  ]
  
-@@ -8607,6 +8631,7 @@ dependencies = [
+@@ -8558,6 +8583,7 @@ dependencies = [
   "serde",
   "serde_json",
   "serde_yaml",
 + "sol-drivechain-bmm",
-  "solana-account 4.3.1",
+  "solana-account",
   "solana-bls-signatures",
   "solana-borsh",
-@@ -9082,6 +9107,7 @@ dependencies = [
-  "rocksdb",
+@@ -9065,6 +9091,7 @@ dependencies = [
   "scopeguard",
   "serde",
+  "smallvec",
 + "sol-drivechain-bmm",
-  "solana-account 4.3.1",
-  "solana-account-decoder",
+  "solana-account",
   "solana-accounts-db",
-@@ -9999,6 +10025,7 @@ dependencies = [
+  "solana-address-lookup-table-interface",
+@@ -9961,6 +9988,7 @@ dependencies = [
   "serde_json",
   "serial_test",
   "soketto",
 + "sol-drivechain-bmm",
-  "solana-account 4.3.1",
+  "solana-account",
   "solana-account-decoder",
   "solana-accounts-db",
-@@ -10266,6 +10293,7 @@ dependencies = [
-  "crossbeam-channel",
+@@ -10228,6 +10256,7 @@ dependencies = [
+  "crossbeam-queue",
   "crossbeam-utils",
   "dashmap",
 + "hex",
   "imbl",
-  "itertools 0.14.0",
+  "itertools 0.15.0",
   "libc",
-@@ -10287,6 +10315,7 @@ dependencies = [
-  "serde_with",
+@@ -10246,6 +10275,7 @@ dependencies = [
+  "serde_json",
   "shuttle",
   "smallvec",
 + "sol-drivechain-bmm",
-  "solana-account 4.3.1",
+  "solana-account",
+  "solana-account-decoder",
   "solana-account-info",
-  "solana-accounts-db",
+@@ -12667,6 +12697,7 @@ dependencies = [
+  "async-trait",
+  "base64 0.22.1",
+  "bytes",
++ "h2",
+  "http 1.5.0",
+  "http-body 1.0.1",
+  "http-body-util",
+@@ -12675,6 +12706,7 @@ dependencies = [
+  "hyper-util",
+  "percent-encoding 2.3.2",
+  "pin-project",
++ "socket2 0.6.5",
+  "sync_wrapper",
+  "tokio",
+  "tokio-rustls",
 diff --git a/Cargo.toml b/Cargo.toml
-index 4231f07..42a1ad9 100644
+index b1c0d66..13f07bb 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -103,6 +103,7 @@ members = [
+@@ -104,6 +104,7 @@ members = [
      "svm-measure",
      "svm-timings",
      "svm-type-overrides",
 +    "sol-drivechain-bmm",
      "syscalls",
-     "syscalls/gen-syscall-list",
      "test-validator",
-@@ -502,6 +503,7 @@ solana-svm-measure = { path = "svm-measure", version = "=4.2.2", features = ["ag
- solana-svm-timings = { path = "svm-timings", version = "=4.2.2", features = ["agave-unstable-api"] }
- solana-svm-transaction = ">=4.2.0,<4.3.0"
- solana-svm-type-overrides = { path = "svm-type-overrides", version = "=4.2.2", features = ["agave-unstable-api"] }
+     "tls-utils",
+@@ -530,6 +531,7 @@ solana-svm-measure = { path = "svm-measure", version = "=4.5.2", features = ["ag
+ solana-svm-timings = { path = "svm-timings", version = "=4.5.2", features = ["agave-unstable-api"] }
+ solana-svm-transaction = "8.0.0"
+ solana-svm-type-overrides = { path = "svm-type-overrides", version = "=4.5.2", features = ["agave-unstable-api"] }
 +sol-drivechain-bmm = { path = "sol-drivechain-bmm" }
- solana-syscalls = { path = "syscalls", version = "=4.2.2", default-features = false, features = ["agave-unstable-api"] }
- solana-system-interface = { version = ">=3.2.0,<3.3.0", features = ["alloc", "bincode", "serde", "wincode"] }
- solana-system-program = { path = "programs/system", version = "=4.2.2", features = ["agave-unstable-api"] }
+ solana-syscalls = { path = "syscalls", version = "=4.5.2", default-features = false, features = ["agave-unstable-api"] }
+ solana-system-interface = { version = "3.3.0", features = ["alloc", "serde", "wincode"] }
+ solana-system-program = { path = "programs/system", version = "=4.5.2", features = ["agave-unstable-api"] }
 diff --git a/core/Cargo.toml b/core/Cargo.toml
-index 57ac688..6392ac8 100644
+index 9e0245d..57428c0 100644
 --- a/core/Cargo.toml
 +++ b/core/Cargo.toml
-@@ -92,6 +92,7 @@ serde_bytes = { workspace = true }
- shaq = { workspace = true }
+@@ -95,6 +95,7 @@ shaq = { workspace = true }
  signal-hook = { workspace = true }
  slab = { workspace = true }
+ smallvec = { workspace = true }
 +sol-drivechain-bmm = { workspace = true }
- solana-account = { workspace = true }
+ solana-account = { workspace = true, features = ["wincode"] }
  solana-accounts-db = { workspace = true }
  solana-address-lookup-table-interface = { workspace = true }
 diff --git a/core/src/banking_stage/consumer.rs b/core/src/banking_stage/consumer.rs
-index 9c1e4e5..d9287fa 100644
+index acc4611..ca3ebc2 100644
 --- a/core/src/banking_stage/consumer.rs
 +++ b/core/src/banking_stage/consumer.rs
-@@ -478,12 +478,17 @@ impl Consumer {
+@@ -560,12 +560,17 @@ impl Consumer {
      ) -> Result<(), TransactionError> {
          let fee_payer = transaction.fee_payer();
          let transaction_configuration = transaction.transaction_configuration(&bank.feature_set)?;
@@ -145,7 +169,7 @@ index 9c1e4e5..d9287fa 100644
 -            transaction,
 -            bank.fee_structure().lamports_per_signature,
 -            transaction_configuration.priority_fee_lamports,
--            FeeFeatures::from(bank.feature_set.as_ref()),
+-            bank.fee_features(),
 -        );
 +        // sol-drivechain: the same waiver as the bank gives a staked vote.
 +        let fee = if bank.is_staked_vote(transaction) {
@@ -155,13 +179,13 @@ index 9c1e4e5..d9287fa 100644
 +                transaction,
 +                bank.fee_structure().lamports_per_signature,
 +                transaction_configuration.priority_fee_lamports,
-+                FeeFeatures::from(bank.feature_set.as_ref()),
++                bank.fee_features(),
 +            )
 +        };
-         let (mut fee_payer_account, _slot) = bank
-             .rc
-             .accounts
-@@ -552,6 +557,78 @@ mod tests {
+         let mut fee_payer_account = bank
+             .get_account_if(fee_payer, fee_payer_load_filter)
+             .ok_or(TransactionError::InvalidAccountForFee)?;
+@@ -633,6 +638,84 @@ mod tests {
          test_case::test_case,
      };
  
@@ -223,13 +247,19 @@ index 9c1e4e5..d9287fa 100644
 +                    TowerSync::new_from_slot(0, Hash::default()),
 +                )
 +            };
-+            let tx =
-+                RuntimeTransaction::from_transaction_for_tests(Transaction::new_signed_with_payer(
++            let tx = RuntimeTransaction::try_create(
++                VersionedTransaction::from(Transaction::new_signed_with_payer(
 +                    &[instruction],
 +                    Some(&voter.pubkey()),
 +                    &[&voter],
 +                    bank.last_blockhash(),
-+                ));
++                )),
++                MessageHash::Compute,
++                None,
++                &bank,
++                bank.get_reserved_account_keys(),
++            )
++            .unwrap();
 +            Consumer::check_fee_payer_unlocked(&bank, &tx, &mut TransactionErrorMetrics::default())
 +        };
 +        assert_eq!(fee_check(&staked, false), Ok(()));
@@ -241,10 +271,10 @@ index 9c1e4e5..d9287fa 100644
          mint_keypair: Keypair,
          bank: Arc<Bank>,
 diff --git a/core/src/block_creation_loop/rewards/certs_builder/entry.rs b/core/src/block_creation_loop/rewards/certs_builder/entry.rs
-index aa891a1..2592f37 100644
+index 0de3b5a..0cbc0e2 100644
 --- a/core/src/block_creation_loop/rewards/certs_builder/entry.rs
 +++ b/core/src/block_creation_loop/rewards/certs_builder/entry.rs
-@@ -211,6 +211,7 @@ mod tests {
+@@ -237,6 +237,7 @@ mod tests {
      }
  
      #[test]
@@ -252,7 +282,7 @@ index aa891a1..2592f37 100644
      fn validate_build_skip_cert() {
          let slot = 123;
          let max_validators = 5;
-@@ -232,6 +233,7 @@ mod tests {
+@@ -261,6 +262,7 @@ mod tests {
      }
  
      #[test]
@@ -261,10 +291,10 @@ index aa891a1..2592f37 100644
          let slot = 123;
          let max_validators = 5;
 diff --git a/core/src/block_creation_loop/rewards/certs_builder/entry/notar_entry.rs b/core/src/block_creation_loop/rewards/certs_builder/entry/notar_entry.rs
-index 2d383fb..7c75b1a 100644
+index a11e218..c11f7c3 100644
 --- a/core/src/block_creation_loop/rewards/certs_builder/entry/notar_entry.rs
 +++ b/core/src/block_creation_loop/rewards/certs_builder/entry/notar_entry.rs
-@@ -105,6 +105,7 @@ mod tests {
+@@ -104,6 +104,7 @@ mod tests {
      };
  
      #[test]
@@ -272,7 +302,7 @@ index 2d383fb..7c75b1a 100644
      fn validator_add_vote() {
          let slot = 123;
          let max_validators = 5;
-@@ -156,6 +157,7 @@ mod tests {
+@@ -127,6 +128,7 @@ mod tests {
      }
  
      #[test]
@@ -280,32 +310,32 @@ index 2d383fb..7c75b1a 100644
      fn validate_build_cert() {
          let slot = 123;
          let max_validators = 5;
+@@ -170,6 +172,7 @@ mod tests {
+     }
+ 
+     #[test]
++    #[ignore = "sol-drivechain: alpenglow is never active"]
+     fn build_cert_falls_back_to_buildable_candidate() {
+         let slot = 123;
+         let max_validators = 5;
 diff --git a/core/src/block_creation_loop/rewards/certs_builder/entry/partial_cert.rs b/core/src/block_creation_loop/rewards/certs_builder/entry/partial_cert.rs
-index 0d4a055..4c53368 100644
+index 73475d7..8dccc58 100644
 --- a/core/src/block_creation_loop/rewards/certs_builder/entry/partial_cert.rs
 +++ b/core/src/block_creation_loop/rewards/certs_builder/entry/partial_cert.rs
-@@ -125,6 +125,7 @@ mod tests {
-     }
+@@ -108,6 +108,7 @@ mod tests {
+     };
  
      #[test]
 +    #[ignore = "sol-drivechain: alpenglow is never active"]
      fn validate_build_sig_bitmap() {
          let slot = 123;
          let max_validators = 2;
-@@ -147,6 +148,7 @@ mod tests {
+@@ -134,6 +135,7 @@ mod tests {
      }
  
      #[test]
 +    #[ignore = "sol-drivechain: alpenglow is never active"]
      fn validate_add_vote() {
-         let slot = 123;
-         let max_validators = 2;
-@@ -179,6 +181,7 @@ mod tests {
-     }
- 
-     #[test]
-+    #[ignore = "sol-drivechain: alpenglow is never active"]
-     fn validate_wants_vote() {
          let slot = 123;
          let max_validators = 2;
 diff --git a/core/src/bmm_fork_choice.rs b/core/src/bmm_fork_choice.rs
@@ -833,7 +863,7 @@ index 0000000..7af5fd0
 +    }
 +}
 diff --git a/core/src/commitment_service.rs b/core/src/commitment_service.rs
-index 2c0170c..4116cb6 100644
+index 4099f4d..ef0114d 100644
 --- a/core/src/commitment_service.rs
 +++ b/core/src/commitment_service.rs
 @@ -51,6 +51,13 @@ impl TowerCommitmentAggregationData {
@@ -864,7 +894,7 @@ index 2c0170c..4116cb6 100644
  
          let mut new_block_commitment = BlockCommitmentCache::new(
              block_commitment,
-@@ -343,6 +353,14 @@ mod tests {
+@@ -345,6 +355,14 @@ mod tests {
          },
      };
  
@@ -880,10 +910,10 @@ index 2c0170c..4116cb6 100644
      fn test_get_highest_super_majority_root() {
          assert_eq!(get_highest_super_majority_root(vec![], 10), 0);
 diff --git a/core/src/consensus.rs b/core/src/consensus.rs
-index e59db19..46bf7c3 100644
+index 4c561bd..e385690 100644
 --- a/core/src/consensus.rs
 +++ b/core/src/consensus.rs
-@@ -841,15 +841,13 @@ impl Tower {
+@@ -845,15 +845,13 @@ impl Tower {
              }
          }
  
@@ -903,7 +933,7 @@ index e59db19..46bf7c3 100644
          }
  
          false
-@@ -1675,6 +1673,13 @@ impl Tower {
+@@ -1679,6 +1677,13 @@ impl Tower {
          self.vote_state.votes.retain(should_retain);
      }
  
@@ -918,30 +948,30 @@ index e59db19..46bf7c3 100644
      // boot
      fn initialize_root(&mut self, root: Slot) {
 diff --git a/core/src/lib.rs b/core/src/lib.rs
-index 5180157..7eafc97 100644
+index 2900b8a..45b0953 100644
 --- a/core/src/lib.rs
 +++ b/core/src/lib.rs
-@@ -13,6 +13,7 @@ pub mod banking_simulation;
+@@ -11,6 +11,7 @@ pub mod admin_rpc_post_init;
+ pub mod banking_channels;
  pub mod banking_stage;
- pub mod banking_trace;
  pub(crate) mod block_creation_loop;
 +pub mod bmm_fork_choice;
  pub mod cluster_info_vote_listener;
  pub mod cluster_slots_service;
  pub mod commitment_service;
 diff --git a/core/src/replay_stage.rs b/core/src/replay_stage.rs
-index c5a5f4d..637f10c 100644
+index 926c5a8..36c5f93 100644
 --- a/core/src/replay_stage.rs
 +++ b/core/src/replay_stage.rs
-@@ -4,6 +4,7 @@ use {
+@@ -3,6 +3,7 @@ use {
+     crate::{
          banking_stage::update_bank_forks_and_poh_recorder_for_new_tpu_bank,
-         banking_trace::BankingTracer,
          block_creation_loop::ReplayHighestFrozen,
 +        bmm_fork_choice::{self, BmmForkChoice},
          cluster_info_vote_listener::{
              DuplicateConfirmedSlotsReceiver, GossipVerifiedVoteHashReceiver, VoteTracker,
          },
-@@ -874,6 +875,18 @@ impl ReplayStage {
+@@ -918,6 +919,18 @@ impl ReplayStage {
                  r_bank_forks.working_bank()
              };
              let mut last_threshold_failure_slot = 0;
@@ -960,7 +990,7 @@ index c5a5f4d..637f10c 100644
              // Thread pool to (maybe) replay multiple threads in parallel
              let replay_mode = if replay_forks_threads.get() == 1 {
                  ForkReplayMode::Serial
-@@ -1255,9 +1268,39 @@ impl ReplayStage {
+@@ -1339,9 +1352,39 @@ impl ReplayStage {
                      compute_slot_stats_time.stop();
  
                      let mut select_forks_time = Measure::start("select_forks_time");
@@ -1001,7 +1031,7 @@ index c5a5f4d..637f10c 100644
                      select_forks_time.stop();
  
                      let mut select_vote_and_reset_forks_time =
-@@ -1276,6 +1319,9 @@ impl ReplayStage {
+@@ -1360,6 +1403,9 @@ impl ReplayStage {
                          &latest_validator_votes_for_frozen_banks,
                          &tbft_structs.heaviest_subtree_fork_choice,
                      );
@@ -1011,7 +1041,7 @@ index c5a5f4d..637f10c 100644
                      select_vote_and_reset_forks_time.stop();
  
                      if vote_bank.is_none() {
-@@ -1347,8 +1393,31 @@ impl ReplayStage {
+@@ -1432,8 +1478,32 @@ impl ReplayStage {
                              wait_to_vote_slot,
                              migration_status.as_ref(),
                              &mut tbft_structs,
@@ -1032,6 +1062,7 @@ index c5a5f4d..637f10c 100644
 +                            rpc_subscriptions.as_deref(),
 +                            &block_commitment_cache,
 +                            &bank_notification_sender,
++                            transaction_status_sender.as_ref(),
 +                            &mut has_new_vote_been_rooted,
 +                            &mut tracked_vote_transactions,
 +                            &drop_bank_sender,
@@ -1043,7 +1074,7 @@ index c5a5f4d..637f10c 100644
                      voting_time.stop();
  
                      let mut reset_bank_time = Measure::start("reset_bank");
-@@ -1433,6 +1502,21 @@ impl ReplayStage {
+@@ -1518,6 +1588,21 @@ impl ReplayStage {
                                  last_reset_bank_descendants = vec![];
                              }
  
@@ -1065,7 +1096,7 @@ index c5a5f4d..637f10c 100644
                              if let Some(last_voted_slot) = tower.last_voted_slot() {
                                  // If the current heaviest bank is not a descendant of the last voted slot,
                                  // there must be a partition
-@@ -2038,6 +2122,13 @@ impl ReplayStage {
+@@ -2129,6 +2214,13 @@ impl ReplayStage {
          // confirmed, what happens then? Should probably keep track of dumped list and skip things
          // in `duplicate_slots_to_repair` that have already been dumped. Add test.
          duplicate_slots_to_repair.retain(|duplicate_slot, correct_hash| {
@@ -1079,7 +1110,7 @@ index c5a5f4d..637f10c 100644
              // Should not dump duplicate slots if there is currently a poh bank building
              // on top of that slot, as BankingStage might still be referencing/touching that state
              // concurrently.
-@@ -2911,7 +3002,11 @@ impl ReplayStage {
+@@ -3087,7 +3179,11 @@ impl ReplayStage {
                  ("leader", next_leader_id.to_string(), String),
              );
  
@@ -1092,7 +1123,7 @@ index c5a5f4d..637f10c 100644
                  let latest_unconfirmed_leader_slot = progress_map
                      .get_latest_leader_slot_must_exist(parent_slot)
                      .expect(
-@@ -3047,16 +3142,21 @@ impl ReplayStage {
+@@ -3216,16 +3312,21 @@ impl ReplayStage {
          wait_to_vote_slot: Option<Slot>,
          migration_status: &MigrationStatus,
          tbft_structs: &mut TowerBFTStructures,
@@ -1118,7 +1149,7 @@ index c5a5f4d..637f10c 100644
  
          if let Some(new_root) = new_root {
              let highest_super_majority_root = Some(
-@@ -4955,6 +5055,88 @@ impl ReplayStage {
+@@ -5186,6 +5287,90 @@ impl ReplayStage {
          duplicate_confirmed_forks
      }
  
@@ -1138,6 +1169,7 @@ index c5a5f4d..637f10c 100644
 +        rpc_subscriptions: Option<&RpcSubscriptions>,
 +        block_commitment_cache: &Arc<RwLock<BlockCommitmentCache>>,
 +        bank_notification_sender: &Option<BankNotificationSenderConfig>,
++        transaction_status_sender: Option<&TransactionStatusSender>,
 +        has_new_vote_been_rooted: &mut bool,
 +        tracked_vote_transactions: &mut Vec<TrackedVoteTransaction>,
 +        drop_bank_sender: &Sender<Vec<BankWithScheduler>>,
@@ -1188,6 +1220,7 @@ index c5a5f4d..637f10c 100644
 +            rpc_subscriptions,
 +            highest_super_majority_root,
 +            bank_notification_sender,
++            transaction_status_sender,
 +            has_new_vote_been_rooted,
 +            tracked_vote_transactions,
 +            drop_bank_sender,
@@ -1208,10 +1241,10 @@ index c5a5f4d..637f10c 100644
      /// A wrapper around `root_utils::check_and_handle_new_root` which:
      /// - calls into `root_utils::set_bank_forks_root`
 diff --git a/core/src/replay_stage/tests.rs b/core/src/replay_stage/tests.rs
-index 047e227..094448d 100644
+index f9535c6..ca27710 100644
 --- a/core/src/replay_stage/tests.rs
 +++ b/core/src/replay_stage/tests.rs
-@@ -2830,7 +2830,7 @@ fn test_purge_unconfirmed_duplicate_slots_and_reattach() {
+@@ -3407,7 +3407,7 @@ fn test_purge_unconfirmed_duplicate_slots_and_reattach() {
  }
  
  #[test]
@@ -1220,21 +1253,36 @@ index 047e227..094448d 100644
      let ReplayBlockstoreComponents {
          blockstore,
          vote_simulator,
-@@ -2872,7 +2872,7 @@ fn test_update_parent_restart() {
+@@ -3456,10 +3456,14 @@ fn test_update_parent_restart() {
          tx.send(UpdateParentSignal { slot }).unwrap();
      }
  
 -    let cleared_bank_id = bank_forks.read().unwrap().get(4).unwrap().bank_id();
 +    let kept_bank_id = bank_forks.read().unwrap().get(4).unwrap().bank_id();
      let (replay_vote_sender, replay_vote_receiver) = bounded(1024);
+     let (entry_notification_sender, entry_notification_receiver) = bounded(1);
+-    let (transaction_status_sender, purge_response_thread) = transaction_history_purge_responder();
++    let (purge_sender, purge_receiver) = bounded(1);
++    let transaction_status_sender = TransactionStatusSender {
++        sender: purge_sender,
++        dependency_tracker: None,
++    };
      let mut async_verification_freelist = Vec::new();
      handle_update_parent_interrupts(
-@@ -2886,14 +2886,15 @@ fn test_update_parent_restart() {
-         &post_migration_status_for_tests(),
-     );
+         &Pubkey::new_unique(),
+@@ -3475,36 +3479,21 @@ fn test_update_parent_restart() {
+     )
+     .unwrap();
  
+-    assert_eq!(
+-        purge_response_thread.join().unwrap(),
+-        (4, TransactionHistoryPurgeSource::UpdateParentSignal)
+-    );
+-
 -    assert!(progress.get(&4).is_none()); // cleared: 5 < 32
--    assert!(progress.get(&8).is_some()); // skipped: 40 >= 32
+-    assert!(progress.get(&8).is_some()); // skipped: 40 > 32
+-    assert!(progress.get(&12).is_some()); // skipped: 32 == 32 without a replay failure
+-    assert!(progress.get(&16).is_some()); // skipped: boundary failure was recorded for 64
 -    assert_eq!(
 -        replay_vote_receiver.try_recv(),
 -        Ok(ReplayVoteMessage::InvalidBank {
@@ -1242,8 +1290,11 @@ index 047e227..094448d 100644
 -            replay_slot: 4,
 -        })
 +    // sol-drivechain: alpenglow_fast_leader_handover is never active.
++    assert!(purge_receiver.try_recv().is_err());
 +    assert!(progress.get(&4).is_some());
 +    assert!(progress.get(&8).is_some());
++    assert!(progress.get(&12).is_some());
++    assert!(progress.get(&16).is_some());
 +    assert!(
 +        bank_forks
 +            .read()
@@ -1252,8 +1303,24 @@ index 047e227..094448d 100644
 +            .is_some_and(|bank| bank.bank_id() == kept_bank_id)
      );
      assert!(replay_vote_receiver.try_recv().is_err());
+-    let EntryNotification::UpdateParent(update_parent) =
+-        entry_notification_receiver.try_recv().unwrap()
+-    else {
+-        panic!("expected UpdateParent entry notification");
+-    };
+-    let slot_meta = blockstore.meta(4).unwrap().unwrap();
+-    assert_eq!(update_parent.slot, 4);
+-    assert_eq!(update_parent.cleared_bank_id, cleared_bank_id);
+-    assert_eq!(update_parent.parent_slot, slot_meta.parent_slot.unwrap());
+-    assert_eq!(
+-        update_parent.parent_block_id.to_hash(),
+-        slot_meta.parent_block_id
+-    );
++    assert!(entry_notification_receiver.try_recv().is_err());
  }
-@@ -3114,7 +3115,7 @@ fn test_update_parent_keeps_hard() {
+ 
+ #[test_case(false; "transaction_status_connected")]
+@@ -3753,7 +3742,7 @@ fn test_update_parent_keeps_hard() {
  }
  
  #[test]
@@ -1262,7 +1329,7 @@ index 047e227..094448d 100644
      let ReplayBlockstoreComponents {
          blockstore,
          vote_simulator,
-@@ -3158,10 +3159,11 @@ fn test_pre_update_soft_dead() {
+@@ -3797,10 +3786,11 @@ fn test_pre_update_soft_dead() {
          &mut dead_slot_context,
      );
  
@@ -1276,7 +1343,19 @@ index 047e227..094448d 100644
      ));
      assert_eq!(
          replay_vote_receiver.try_recv(),
-@@ -3225,7 +3227,7 @@ fn test_after_update_hard_dead() {
+@@ -3863,8 +3853,9 @@ fn test_after_update_hard_dead() {
+     ));
+ }
+ 
+-#[test_case(31, false; "before_update_parent_restarts")]
+-#[test_case(32, false; "at_update_parent_restarts")]
++// sol-drivechain: alpenglow_fast_leader_handover is never active.
++#[test_case(31, true; "before_update_parent_is_hard_dead")]
++#[test_case(32, true; "at_update_parent_is_hard_dead")]
+ #[test_case(33, true; "after_update_parent_is_hard_dead")]
+ fn test_spurious_update_parent_boundary(replayed_shreds: u64, should_be_hard: bool) {
+     let ReplayBlockstoreComponents {
+@@ -3969,7 +3960,7 @@ fn test_spurious_update_parent_boundary(replayed_shreds: u64, should_be_hard: bo
  }
  
  #[test]
@@ -1285,7 +1364,7 @@ index 047e227..094448d 100644
      let ReplayBlockstoreComponents {
          blockstore,
          vote_simulator,
-@@ -3282,15 +3284,16 @@ fn test_before_update_soft_dead() {
+@@ -4026,15 +4017,16 @@ fn test_before_update_soft_dead() {
          &mut dead_slot_context,
      );
  
@@ -1305,11 +1384,29 @@ index 047e227..094448d 100644
      let ReplayBlockstoreComponents {
          blockstore,
          vote_simulator,
-@@ -3328,9 +3331,10 @@ fn test_soft_dead_restarts() {
-         &post_migration_status_for_tests(),
-     );
+@@ -4059,7 +4051,11 @@ fn test_soft_dead_restarts() {
+     progress.insert(slot, p);
  
+     let (replay_vote_sender, _replay_vote_receiver) = bounded(1024);
+-    let (transaction_status_sender, purge_response_thread) = transaction_history_purge_responder();
++    let (purge_sender, purge_receiver) = bounded(1);
++    let transaction_status_sender = TransactionStatusSender {
++        sender: purge_sender,
++        dependency_tracker: None,
++    };
+     let mut async_verification_freelist = Vec::new();
+     process_soft_dead_slots(
+         &Pubkey::new_unique(),
+@@ -4076,13 +4072,11 @@ fn test_soft_dead_restarts() {
+     )
+     .unwrap();
+ 
+-    assert_eq!(
+-        purge_response_thread.join().unwrap(),
+-        (slot, TransactionHistoryPurgeSource::SoftDeadSlot)
+-    );
 +    // sol-drivechain: alpenglow_fast_leader_handover is never active.
++    assert!(purge_receiver.try_recv().is_err());
      assert!(!blockstore.is_dead(slot));
 -    assert!(progress.get(&slot).is_none());
 -    assert!(bank_forks.read().unwrap().get(slot).is_none());
@@ -1319,10 +1416,10 @@ index 047e227..094448d 100644
  
  #[test]
 diff --git a/core/src/validator.rs b/core/src/validator.rs
-index 400ad25..1021348 100644
+index 9070e7e..f66867c 100644
 --- a/core/src/validator.rs
 +++ b/core/src/validator.rs
-@@ -2159,6 +2159,18 @@ fn post_process_restored_tower(
+@@ -2245,6 +2245,18 @@ fn post_process_restored_tower(
  
      let restored_tower = restored_tower.and_then(|tower| {
          let root_bank = bank_forks.root_bank();
@@ -1341,7 +1438,7 @@ index 400ad25..1021348 100644
          let slot_history = root_bank
              .get_slot_history()
              .expect("slot history must exist");
-@@ -2399,6 +2411,15 @@ fn load_blockstore(
+@@ -2537,6 +2549,15 @@ fn load_blockstore(
      // following boot sequence (esp BankForks) could set root. so stash the original value
      // of blockstore root away here as soon as possible.
      let original_blockstore_root = blockstore.max_root();
@@ -1357,7 +1454,7 @@ index 400ad25..1021348 100644
      process_options.halt_at_slot = blockstore.highest_slot().unwrap_or(None);
  
      let enable_rpc_transaction_history =
-@@ -2588,7 +2609,10 @@ impl<'a> ProcessBlockStore<'a> {
+@@ -2730,7 +2751,10 @@ impl<'a> ProcessBlockStore<'a> {
          // Load and post process tower
          let tower = {
              let restored_tower = Tower::restore(self.config.tower_storage.as_ref(), self.id);
@@ -1370,10 +1467,10 @@ index 400ad25..1021348 100644
                  reconcile_blockstore_roots_with_external_source(
                      ExternalRootSource::Tower(tower.root()),
 diff --git a/fee/Cargo.toml b/fee/Cargo.toml
-index 518446a..30e4887 100644
+index 70bf171..9b0b976 100644
 --- a/fee/Cargo.toml
 +++ b/fee/Cargo.toml
-@@ -22,5 +22,11 @@ agave-feature-set = { workspace = true }
+@@ -22,5 +22,11 @@ agave-unstable-api = []
  solana-fee-structure = { workspace = true }
  solana-svm-transaction = { workspace = true }
  
@@ -1386,10 +1483,10 @@ index 518446a..30e4887 100644
  [lints]
  workspace = true
 diff --git a/fee/src/lib.rs b/fee/src/lib.rs
-index 18bf1aa..3f475d5 100644
+index a1b9637..0446cd3 100644
 --- a/fee/src/lib.rs
 +++ b/fee/src/lib.rs
-@@ -84,7 +84,49 @@ impl<Tx: SVMStaticMessage> From<&Tx> for SignatureCounts {
+@@ -75,7 +75,49 @@ impl<Tx: SVMStaticMessage> From<&Tx> for SignatureCounts {
  
  #[cfg(test)]
  mod tests {
@@ -1441,7 +1538,7 @@ index 18bf1aa..3f475d5 100644
      #[test]
      fn test_calculate_signature_fee() {
 diff --git a/genesis/Cargo.toml b/genesis/Cargo.toml
-index 6db997f..b123a17 100644
+index 846ca1f..e391f1b 100644
 --- a/genesis/Cargo.toml
 +++ b/genesis/Cargo.toml
 @@ -37,6 +37,7 @@ itertools = { workspace = true }
@@ -1453,7 +1550,7 @@ index 6db997f..b123a17 100644
  solana-bls-signatures = { workspace = true }
  solana-clap-utils = { workspace = true }
 diff --git a/genesis/src/main.rs b/genesis/src/main.rs
-index d92fd92..7deec52 100644
+index 3e5d612..6748126 100644
 --- a/genesis/src/main.rs
 +++ b/genesis/src/main.rs
 @@ -66,6 +66,7 @@ use {
@@ -1464,7 +1561,7 @@ index d92fd92..7deec52 100644
  const DEFAULT_VAT_MINIMUM_LAMPORTS: u64 = DEFAULT_VAT_TO_BURN_PER_EPOCH * 100;
  
  pub enum AccountFileFormat {
-@@ -278,8 +279,10 @@ fn add_validator_accounts(
+@@ -279,8 +280,10 @@ fn add_validator_accounts(
              .map(|bls_pubkey| bls_pubkey.0)
              .unwrap_or([0u8; BLS_PUBLIC_KEY_COMPRESSED_SIZE]);
          // Vote account needs enough lamports for rent exemption plus VAT
@@ -1477,10 +1574,10 @@ index d92fd92..7deec52 100644
          let vote_account = vote_state::create_v4_account_with_authorized(
              identity_pubkey,
              identity_pubkey,
-@@ -320,6 +323,18 @@ fn rent_exempt_check(stake_lamports: u64, exempt: u64) -> io::Result<()> {
+@@ -319,6 +322,18 @@ fn rent_exempt_check(stake_lamports: u64, exempt: u64) -> io::Result<()> {
+     }
+ }
  
- #[allow(deprecated)]
- #[allow(clippy::cognitive_complexity)]
 +/// sol-drivechain: the account that gives every validator the same BMM
 +/// values. No tx can write it.
 +fn bmm_params_account(params: &sol_drivechain_bmm::ChainParams, rent: &Rent) -> AccountSharedData {
@@ -1493,12 +1590,23 @@ index d92fd92..7deec52 100644
 +    })
 +}
 +
+ #[allow(deprecated)]
+ #[allow(clippy::cognitive_complexity)]
  fn main() -> Result<(), Box<dyn error::Error>> {
-     let default_faucet_pubkey = solana_cli_config::Config::default().keypair_path;
-     let fee_rate_governor = FeeRateGovernor::default();
-@@ -673,6 +688,38 @@ fn main() -> Result<(), Box<dyn error::Error>> {
-                 .long("alpenglow")
-                 .help("Whether we use Alpenglow consensus."),
+@@ -391,7 +406,9 @@ fn main() -> Result<(), Box<dyn error::Error>> {
+                 .value_name("BLS_PUBKEY")
+                 .multiple(true)
+                 .takes_value(true)
+-                .required(true)
++                // sol-drivechain: only Alpenglow reads the BLS key, and
++                // Alpenglow is never active.
++                .required(false)
+                 .help("The bootstrap validator's bls pubkey"),
+         )
+         .arg(
+@@ -668,6 +685,38 @@ fn main() -> Result<(), Box<dyn error::Error>> {
+                      testnet, devnet, localhost]. Used for cloning feature sets",
+                 ),
          )
 +        .arg(
 +            Arg::with_name("bmm_sidechain_slot")
@@ -1535,7 +1643,7 @@ index d92fd92..7deec52 100644
          .get_matches();
  
      let ledger_path = PathBuf::from(matches.value_of("ledger_path").unwrap());
-@@ -816,6 +863,17 @@ fn main() -> Result<(), Box<dyn error::Error>> {
+@@ -811,6 +860,17 @@ fn main() -> Result<(), Box<dyn error::Error>> {
      let commission = value_t_or_exit!(matches, "vote_commission_percentage", u8);
      let rent = genesis_config.rent.clone();
  
@@ -1550,10 +1658,25 @@ index d92fd92..7deec52 100644
 +        bmm_params_account(&bmm_params, &rent),
 +    );
 +
-     let is_alpenglow = matches.is_present("alpenglow");
- 
      if let Some(creation_time) = unix_timestamp_from_rfc3339_datetime(&matches, "creation_time") {
-@@ -1004,6 +1062,27 @@ mod tests {
+         genesis_config.creation_time = creation_time;
+     }
+@@ -830,11 +890,9 @@ fn main() -> Result<(), Box<dyn error::Error>> {
+     add_genesis_stake_config_account(&mut genesis_config);
+     add_genesis_epoch_rewards_account(&mut genesis_config);
+ 
+-    if features_to_deactivate.contains(&agave_feature_set::alpenglow::id()) {
+-        solana_runtime::genesis_utils::activate_all_features_tower(&mut genesis_config);
+-    } else {
+-        solana_runtime::genesis_utils::activate_all_features(&mut genesis_config);
+-    }
++    // sol-drivechain: BMM replaces Alpenglow, so the genesis is always a
++    // tower genesis.
++    solana_runtime::genesis_utils::activate_all_features_tower(&mut genesis_config);
+ 
+     if !features_to_deactivate.is_empty() {
+         solana_runtime::genesis_utils::deactivate_features(
+@@ -997,6 +1055,27 @@ mod tests {
          test_case::test_case,
      };
  
@@ -1582,22 +1705,22 @@ index d92fd92..7deec52 100644
      fn test_append_primordial_accounts_to_genesis() {
          // Test invalid file returns error
 diff --git a/ledger/Cargo.toml b/ledger/Cargo.toml
-index 0405082..db3a19a 100644
+index 08bf9d1..d33a2ae 100644
 --- a/ledger/Cargo.toml
 +++ b/ledger/Cargo.toml
-@@ -59,6 +59,7 @@ rayon = { workspace = true }
- reed-solomon-erasure = { workspace = true, features = ["simd-accel"] }
+@@ -62,6 +62,7 @@ reed-solomon-erasure = { workspace = true, features = ["simd-accel"] }
  scopeguard = { workspace = true }
  serde = { workspace = true }
+ smallvec = { workspace = true }
 +sol-drivechain-bmm = { workspace = true }
  solana-account = { workspace = true }
- solana-account-decoder = { workspace = true }
  solana-accounts-db = { workspace = true }
+ solana-address-lookup-table-interface = { workspace = true, features = ["wincode"] }
 diff --git a/ledger/src/blockstore.rs b/ledger/src/blockstore.rs
-index 15cb02f..e6f66cd 100644
+index 2b13b60..1a2d2c5 100644
 --- a/ledger/src/blockstore.rs
 +++ b/ledger/src/blockstore.rs
-@@ -5356,6 +5356,27 @@ impl Blockstore {
+@@ -5550,6 +5550,27 @@ impl Blockstore {
          Ok(())
      }
  
@@ -1606,7 +1729,7 @@ index 15cb02f..e6f66cd 100644
 +    /// after BMM checkpoints select a branch that splits behind the root.
 +    pub fn remove_roots_above(&self, slot: Slot) -> Result<Vec<Slot>> {
 +        let removed: Vec<Slot> = self.rooted_slot_iterator(slot.saturating_add(1))?.collect();
-+        let mut write_batch = self.get_write_batch()?;
++        let mut write_batch = self.get_write_batch();
 +        for rooted_slot in &removed {
 +            self.roots_cf
 +                .delete_in_batch(&mut write_batch, *rooted_slot);
@@ -1626,44 +1749,10 @@ index 15cb02f..e6f66cd 100644
          &self,
          slots: Vec<(Slot, Option<Hash>)>,
 diff --git a/ledger/src/blockstore_processor.rs b/ledger/src/blockstore_processor.rs
-index beafe9f..d22b849 100644
+index 7ab38d9..58ea2ab 100644
 --- a/ledger/src/blockstore_processor.rs
 +++ b/ledger/src/blockstore_processor.rs
-@@ -251,15 +251,24 @@ pub fn execute_batch<'a>(
-         }
-     };
- 
--    let (commit_results, balance_collector) = batch
--        .bank()
--        .load_execute_and_commit_transactions_with_pre_commit_callback(
--            batch,
--            ExecutionRecordingConfig::new_single_setting(transaction_status_sender.is_some()),
--            timings,
--            log_messages_bytes_limit,
--            pre_commit_callback,
--        )?;
-+    let execute = || {
-+        batch
-+            .bank()
-+            .load_execute_and_commit_transactions_with_pre_commit_callback(
-+                batch,
-+                ExecutionRecordingConfig::new_single_setting(transaction_status_sender.is_some()),
-+                timings,
-+                log_messages_bytes_limit,
-+                pre_commit_callback,
-+            )
-+    };
-+    // sol-drivechain: the unified scheduler makes a block here, so the BMM
-+    // check asks as a leader.
-+    let (commit_results, balance_collector) = if block_verification {
-+        execute()
-+    } else {
-+        sol_drivechain_bmm::produce_block(execute)
-+    }?;
- 
-     let mut check_block_costs_elapsed = Measure::start("check_block_costs");
-     let tx_costs = if block_verification {
-@@ -2455,7 +2464,10 @@ fn load_frozen_forks(
+@@ -2209,7 +2209,10 @@ fn load_frozen_forks(
              // If we've reached the last known root in blockstore, start looking
              // for newer cluster confirmed roots
              let new_root_bank = {
@@ -1676,22 +1765,22 @@ index beafe9f..d22b849 100644
                          bank.total_epoch_stake(),
                          &bank.vote_accounts(),
 diff --git a/reserved-account-keys/Cargo.toml b/reserved-account-keys/Cargo.toml
-index 1432f72..e77c934 100644
+index cb2286c..5905823 100644
 --- a/reserved-account-keys/Cargo.toml
 +++ b/reserved-account-keys/Cargo.toml
-@@ -20,6 +20,7 @@ frozen-abi = ["dep:solana-frozen-abi", "dep:solana-frozen-abi-macro"]
+@@ -20,6 +20,7 @@ agave-unstable-api = []
  
  [dependencies]
  agave-feature-set = { workspace = true }
 +sol-drivechain-bmm = { workspace = true }
- solana-frozen-abi = { workspace = true, optional = true, features = [
-     "frozen-abi",
- ] }
+ solana-pubkey = { workspace = true, default-features = false }
+ solana-sdk-ids = { workspace = true }
+ 
 diff --git a/reserved-account-keys/src/lib.rs b/reserved-account-keys/src/lib.rs
-index 0f9cf44..d49f39f 100644
+index a443049..ff6dbf6 100644
 --- a/reserved-account-keys/src/lib.rs
 +++ b/reserved-account-keys/src/lib.rs
-@@ -181,6 +181,13 @@ static RESERVED_ACCOUNTS: std::sync::LazyLock<Vec<ReservedAccount>> =
+@@ -170,6 +170,13 @@ static RESERVED_ACCOUNTS: std::sync::LazyLock<Vec<ReservedAccount>> =
              // other
              ReservedAccount::new_active(native_loader::id()),
              ReservedAccount::new_active(sysvar::id()),
@@ -1706,23 +1795,23 @@ index 0f9cf44..d49f39f 100644
      });
  
 diff --git a/rpc/Cargo.toml b/rpc/Cargo.toml
-index dbc053b..ed34d7f 100644
+index a566f5e..e9ec6c6 100644
 --- a/rpc/Cargo.toml
 +++ b/rpc/Cargo.toml
-@@ -47,6 +47,7 @@ regex = { workspace = true }
- serde = { workspace = true }
+@@ -53,6 +53,7 @@ regex = { workspace = true }
+ serde = { workspace = true, features = ["rc"] }
  serde_json = { workspace = true }
  soketto = { workspace = true }
 +sol-drivechain-bmm = { workspace = true }
- solana-account = { workspace = true }
+ solana-account = { workspace = true, features = ["wincode"] }
  solana-account-decoder = { workspace = true }
  solana-accounts-db = { workspace = true }
 diff --git a/rpc/src/rpc.rs b/rpc/src/rpc.rs
-index 7bf84a0..13b6798 100644
+index b9a372c..dcd3ad0 100644
 --- a/rpc/src/rpc.rs
 +++ b/rpc/src/rpc.rs
-@@ -146,6 +146,48 @@ fn new_response<T>(bank: &Bank, value: T) -> RpcResponse<T> {
-     }
+@@ -184,6 +184,48 @@ fn rank_map_response(epoch: Epoch, stakes: &VersionedEpochStakes) -> Arc<RpcVatA
+     })
  }
  
 +/// sol-drivechain: the bank of the BMM finalized slot, or an error when the
@@ -1770,7 +1859,7 @@ index 7bf84a0..13b6798 100644
  fn is_finalized(
      block_commitment_cache: &BlockCommitmentCache,
      bank: &Bank,
-@@ -273,7 +315,7 @@ impl JsonRpcRequestProcessor {
+@@ -313,7 +355,7 @@ impl JsonRpcRequestProcessor {
              commitment,
              min_context_slot,
          } = config;
@@ -1779,7 +1868,7 @@ index 7bf84a0..13b6798 100644
          if let Some(min_context_slot) = min_context_slot
              && bank.slot() < min_context_slot
          {
-@@ -343,6 +385,34 @@ impl JsonRpcRequestProcessor {
+@@ -383,6 +425,34 @@ impl JsonRpcRequestProcessor {
          Ok(accounts)
      }
  
@@ -1814,7 +1903,15 @@ index 7bf84a0..13b6798 100644
      #[allow(deprecated)]
      fn bank(&self, commitment: Option<CommitmentConfig>) -> Arc<Bank> {
          debug!("RPC commitment_config: {commitment:?}");
-@@ -552,6 +622,7 @@ impl JsonRpcRequestProcessor {
+@@ -555,6 +625,7 @@ impl JsonRpcRequestProcessor {
+             health: Arc::new(RpcHealth::new(
+                 Arc::clone(&optimistically_confirmed_bank),
+                 Arc::default(),
++                Some(Arc::clone(&blockstore)),
+                 0,
+                 exit,
+             )),
+@@ -599,6 +670,7 @@ impl JsonRpcRequestProcessor {
              })
              .await
              .expect("rpc: get_encoded_account panicked")?;
@@ -1822,7 +1919,7 @@ index 7bf84a0..13b6798 100644
          Ok(new_response(&bank, response))
      }
  
-@@ -584,6 +655,7 @@ impl JsonRpcRequestProcessor {
+@@ -631,6 +703,7 @@ impl JsonRpcRequestProcessor {
                      .expect("rpc: get_encoded_account panicked")?,
              );
          }
@@ -1830,7 +1927,7 @@ index 7bf84a0..13b6798 100644
          Ok(new_response(&bank, accounts))
      }
  
-@@ -591,9 +663,10 @@ impl JsonRpcRequestProcessor {
+@@ -638,9 +711,10 @@ impl JsonRpcRequestProcessor {
          &self,
          data_len: usize,
          commitment: Option<CommitmentConfig>,
@@ -1844,7 +1941,7 @@ index 7bf84a0..13b6798 100644
      }
  
      pub async fn get_program_accounts(
-@@ -660,6 +733,7 @@ impl JsonRpcRequestProcessor {
+@@ -707,6 +781,7 @@ impl JsonRpcRequestProcessor {
                  })
                  .collect::<Result<Vec<_>>>()?
          };
@@ -1852,7 +1949,7 @@ index 7bf84a0..13b6798 100644
          Ok(match with_context {
              true => OptionalContext::Context(new_response(&bank, accounts)),
              false => OptionalContext::NoContext(accounts),
-@@ -896,8 +970,8 @@ impl JsonRpcRequestProcessor {
+@@ -967,8 +1042,8 @@ impl JsonRpcRequestProcessor {
      pub fn get_inflation_governor(
          &self,
          commitment: Option<CommitmentConfig>,
@@ -1863,7 +1960,7 @@ index 7bf84a0..13b6798 100644
      }
  
      pub fn get_inflation_rate(&self) -> RpcInflationRate {
-@@ -939,7 +1013,9 @@ impl JsonRpcRequestProcessor {
+@@ -1070,7 +1145,9 @@ impl JsonRpcRequestProcessor {
          config: RpcContextConfig,
      ) -> Result<RpcResponse<u64>> {
          let bank = self.get_bank_with_config(config)?;
@@ -1874,7 +1971,7 @@ index 7bf84a0..13b6798 100644
      }
  
      pub fn confirm_transaction(
-@@ -947,7 +1023,7 @@ impl JsonRpcRequestProcessor {
+@@ -1078,7 +1155,7 @@ impl JsonRpcRequestProcessor {
          signature: &Signature,
          commitment: Option<CommitmentConfig>,
      ) -> Result<RpcResponse<bool>> {
@@ -1883,7 +1980,7 @@ index 7bf84a0..13b6798 100644
          let status = bank.get_signature_status(signature);
          match status {
              Some(status) => Ok(new_response(&bank, status.is_ok())),
-@@ -966,6 +1042,16 @@ impl JsonRpcRequestProcessor {
+@@ -1097,6 +1174,16 @@ impl JsonRpcRequestProcessor {
      }
  
      fn get_slot(&self, config: RpcContextConfig) -> Result<Slot> {
@@ -1900,7 +1997,7 @@ index 7bf84a0..13b6798 100644
          let bank = self.get_bank_with_config(config)?;
          Ok(bank.slot())
      }
-@@ -994,7 +1080,7 @@ impl JsonRpcRequestProcessor {
+@@ -1125,7 +1212,7 @@ impl JsonRpcRequestProcessor {
          start_slot: Slot,
          limit: usize,
      ) -> Result<Vec<Pubkey>> {
@@ -1909,7 +2006,7 @@ index 7bf84a0..13b6798 100644
  
          let (mut epoch, mut slot_index) =
              bank.epoch_schedule().get_epoch_and_slot_index(start_slot);
-@@ -1065,7 +1151,7 @@ impl JsonRpcRequestProcessor {
+@@ -1197,7 +1284,7 @@ impl JsonRpcRequestProcessor {
          config: Option<RpcLargestAccountsConfig>,
      ) -> RpcCustomResult<RpcResponse<Vec<RpcAccountBalance>>> {
          let config = config.unwrap_or_default();
@@ -1918,7 +2015,7 @@ index 7bf84a0..13b6798 100644
  
          if let Some((slot, accounts)) = self.get_cached_largest_accounts(&config.filter) {
              Ok(RpcResponse {
-@@ -1109,6 +1195,7 @@ impl JsonRpcRequestProcessor {
+@@ -1241,6 +1328,7 @@ impl JsonRpcRequestProcessor {
                  })
                  .collect::<Vec<RpcAccountBalance>>();
  
@@ -1926,7 +2023,7 @@ index 7bf84a0..13b6798 100644
              self.set_cached_largest_accounts(&config.filter, bank.slot(), &accounts);
              Ok(new_response(&bank, accounts))
          }
-@@ -1119,7 +1206,7 @@ impl JsonRpcRequestProcessor {
+@@ -1252,7 +1340,7 @@ impl JsonRpcRequestProcessor {
          config: Option<RpcSupplyConfig>,
      ) -> RpcCustomResult<RpcResponse<RpcSupply>> {
          let config = config.unwrap_or_default();
@@ -1935,7 +2032,7 @@ index 7bf84a0..13b6798 100644
          let non_circulating_supply =
              self.calculate_non_circulating_supply(&bank)
                  .await
-@@ -1137,6 +1224,7 @@ impl JsonRpcRequestProcessor {
+@@ -1270,6 +1358,7 @@ impl JsonRpcRequestProcessor {
                  .collect()
          };
  
@@ -1943,16 +2040,16 @@ index 7bf84a0..13b6798 100644
          Ok(new_response(
              &bank,
              RpcSupply {
-@@ -1160,7 +1248,7 @@ impl JsonRpcRequestProcessor {
+@@ -1293,7 +1382,7 @@ impl JsonRpcRequestProcessor {
              None
          };
  
 -        let bank = self.bank(config.commitment);
 +        let bank = self.checked_bank(config.commitment)?;
-         let commission_rate_in_basis_points = bank
-             .feature_set
-             .is_active(&agave_feature_set::commission_rate_in_basis_points::id());
-@@ -1640,7 +1728,7 @@ impl JsonRpcRequestProcessor {
+         let vote_accounts = bank.vote_accounts();
+         let epoch_vote_accounts = bank
+             .epoch_vote_accounts(bank.get_epoch_and_slot_index(bank.slot()).0)
+@@ -1796,7 +1885,7 @@ impl JsonRpcRequestProcessor {
          signature: Signature,
          commitment: Option<CommitmentConfig>,
      ) -> Result<Option<RpcSignatureConfirmation>> {
@@ -1961,7 +2058,7 @@ index 7bf84a0..13b6798 100644
          Ok(self
              .get_transaction_status(signature, &bank)
              .map(|transaction_status| {
-@@ -1659,7 +1747,7 @@ impl JsonRpcRequestProcessor {
+@@ -1815,7 +1904,7 @@ impl JsonRpcRequestProcessor {
          signature: Signature,
          commitment: Option<CommitmentConfig>,
      ) -> Result<Option<transaction::Result<()>>> {
@@ -1970,7 +2067,7 @@ index 7bf84a0..13b6798 100644
          Ok(bank
              .get_signature_status_slot(&signature)
              .map(|(_, status)| status))
-@@ -2011,7 +2099,7 @@ impl JsonRpcRequestProcessor {
+@@ -2279,7 +2368,7 @@ impl JsonRpcRequestProcessor {
          pubkey: &Pubkey,
          commitment: Option<CommitmentConfig>,
      ) -> Result<RpcResponse<UiTokenAmount>> {
@@ -1979,7 +2076,7 @@ index 7bf84a0..13b6798 100644
          let account = bank.get_account(pubkey).ok_or_else(|| {
              Error::invalid_params("Invalid param: could not find account".to_string())
          })?;
-@@ -2027,6 +2115,7 @@ impl JsonRpcRequestProcessor {
+@@ -2295,6 +2384,7 @@ impl JsonRpcRequestProcessor {
              .expect("Token account mint should be convertible to Pubkey");
          let (_, data) = get_mint_owner_and_additional_data(&bank, mint)?;
          let balance = token_amount_to_ui_amount_v3(token_account.base.amount, &data);
@@ -1987,7 +2084,7 @@ index 7bf84a0..13b6798 100644
          Ok(new_response(&bank, balance))
      }
  
-@@ -2035,7 +2124,7 @@ impl JsonRpcRequestProcessor {
+@@ -2303,7 +2393,7 @@ impl JsonRpcRequestProcessor {
          mint: &Pubkey,
          commitment: Option<CommitmentConfig>,
      ) -> Result<RpcResponse<UiTokenAmount>> {
@@ -1996,7 +2093,7 @@ index 7bf84a0..13b6798 100644
          let mint_account = bank.get_account(mint).ok_or_else(|| {
              Error::invalid_params("Invalid param: could not find account".to_string())
          })?;
-@@ -2066,6 +2155,7 @@ impl JsonRpcRequestProcessor {
+@@ -2334,6 +2424,7 @@ impl JsonRpcRequestProcessor {
                  scaled_ui_amount_config,
              },
          );
@@ -2004,7 +2101,7 @@ index 7bf84a0..13b6798 100644
          Ok(new_response(&bank, supply))
      }
  
-@@ -2074,7 +2164,7 @@ impl JsonRpcRequestProcessor {
+@@ -2342,7 +2433,7 @@ impl JsonRpcRequestProcessor {
          mint: Pubkey,
          commitment: Option<CommitmentConfig>,
      ) -> Result<RpcResponse<Vec<RpcTokenAccountBalance>>> {
@@ -2013,7 +2110,7 @@ index 7bf84a0..13b6798 100644
          let (mint_owner, data) = get_mint_owner_and_additional_data(&bank, &mint)?;
          if !is_known_spl_token_id(&mint_owner) {
              return Err(Error::invalid_params(
-@@ -2122,6 +2212,7 @@ impl JsonRpcRequestProcessor {
+@@ -2391,6 +2482,7 @@ impl JsonRpcRequestProcessor {
              })
              .collect::<Result<Vec<_>>>()?;
  
@@ -2021,7 +2118,7 @@ index 7bf84a0..13b6798 100644
          Ok(new_response(&bank, token_balances))
      }
  
-@@ -2176,6 +2267,7 @@ impl JsonRpcRequestProcessor {
+@@ -2445,6 +2537,7 @@ impl JsonRpcRequestProcessor {
                  })
                  .collect::<Result<Vec<_>>>()?
          };
@@ -2029,7 +2126,7 @@ index 7bf84a0..13b6798 100644
          Ok(new_response(&bank, accounts))
      }
  
-@@ -2242,6 +2334,7 @@ impl JsonRpcRequestProcessor {
+@@ -2511,6 +2604,7 @@ impl JsonRpcRequestProcessor {
                  })
                  .collect::<Result<Vec<_>>>()?
          };
@@ -2037,7 +2134,7 @@ index 7bf84a0..13b6798 100644
          Ok(new_response(&bank, accounts))
      }
  
-@@ -2825,10 +2918,85 @@ pub mod rpc_minimal {
+@@ -3127,10 +3221,85 @@ pub mod rpc_minimal {
              options: Option<RpcLeaderScheduleConfigWrapper>,
              config: Option<RpcLeaderScheduleConfig>,
          ) -> Result<Option<RpcLeaderSchedule>>;
@@ -2122,17 +2219,17 @@ index 7bf84a0..13b6798 100644
 +
          type Metadata = JsonRpcRequestProcessor;
  
-         fn get_balance(
-@@ -2968,7 +3136,7 @@ pub mod rpc_minimal {
-                 let _ = verify_pubkey(identity)?;
-             }
+         fn get_account_info(
+@@ -3316,7 +3485,7 @@ pub mod rpc_minimal {
+                 .transpose()?;
+             let key_by_vote_account = config.key_by_vote_account.unwrap_or_default();
  
 -            let bank = meta.bank(config.commitment);
 +            let bank = meta.checked_bank(config.commitment)?;
              let slot = slot.unwrap_or_else(|| bank.slot());
              let epoch = bank.epoch_schedule().get_epoch(slot);
  
-@@ -3064,7 +3232,7 @@ pub mod rpc_bank {
+@@ -3436,7 +3605,7 @@ pub mod rpc_bank {
              if data_len as u64 > solana_system_interface::MAX_PERMITTED_DATA_LENGTH {
                  return Err(Error::invalid_request());
              }
@@ -2141,7 +2238,7 @@ index 7bf84a0..13b6798 100644
          }
  
          fn get_inflation_governor(
-@@ -3073,7 +3241,7 @@ pub mod rpc_bank {
+@@ -3445,7 +3614,7 @@ pub mod rpc_bank {
              commitment: Option<CommitmentConfig>,
          ) -> Result<RpcInflationGovernor> {
              debug!("get_inflation_governor rpc request received");
@@ -2150,7 +2247,7 @@ index 7bf84a0..13b6798 100644
          }
  
          fn get_inflation_rate(&self, meta: Self::Metadata) -> Result<RpcInflationRate> {
-@@ -3139,7 +3307,7 @@ pub mod rpc_bank {
+@@ -3525,7 +3694,7 @@ pub mod rpc_bank {
                  None
              };
  
@@ -2159,7 +2256,7 @@ index 7bf84a0..13b6798 100644
              let (first_slot, last_slot) = match config.range {
                  None => (
                      bank.epoch_schedule().get_first_slot_in_epoch(bank.epoch()),
-@@ -3815,7 +3983,7 @@ pub mod rpc_full {
+@@ -4147,7 +4316,7 @@ pub mod rpc_full {
              let pubkey = verify_pubkey(&pubkey_str)?;
  
              let config = config.unwrap_or_default();
@@ -2168,7 +2265,7 @@ index 7bf84a0..13b6798 100644
  
              let blockhash = if let Some(blockhash) = config.recent_blockhash {
                  verify_hash(&blockhash)?
-@@ -5152,6 +5320,61 @@ pub mod tests {
+@@ -5544,6 +5713,61 @@ pub mod tests {
          }
      }
  
@@ -2230,11 +2327,163 @@ index 7bf84a0..13b6798 100644
      #[test]
      fn test_rpc_request_processor_new() {
          let bob_pubkey = solana_pubkey::new_rand();
+diff --git a/rpc/src/rpc_health.rs b/rpc/src/rpc_health.rs
+index 7e34f62..5a81ed7 100644
+--- a/rpc/src/rpc_health.rs
++++ b/rpc/src/rpc_health.rs
+@@ -1,6 +1,7 @@
+ use {
+     crate::optimistically_confirmed_bank_tracker::OptimisticallyConfirmedBank,
+     solana_clock::Slot,
++    solana_ledger::blockstore::Blockstore,
+     solana_runtime::validated_block_finalization::ValidatedBlockFinalizationCert,
+     std::sync::{
+         Arc, RwLock,
+@@ -18,6 +19,7 @@ pub enum RpcHealthStatus {
+ pub struct RpcHealth {
+     optimistically_confirmed_bank: Arc<RwLock<OptimisticallyConfirmedBank>>,
+     highest_finalized: Arc<RwLock<Option<ValidatedBlockFinalizationCert>>>,
++    tower_blockstore: Option<Arc<Blockstore>>,
+     health_check_slot_distance: u64,
+     override_health_check: Arc<AtomicBool>,
+     #[cfg(test)]
+@@ -28,12 +30,14 @@ impl RpcHealth {
+     pub fn new(
+         optimistically_confirmed_bank: Arc<RwLock<OptimisticallyConfirmedBank>>,
+         highest_finalized: Arc<RwLock<Option<ValidatedBlockFinalizationCert>>>,
++        tower_blockstore: Option<Arc<Blockstore>>,
+         health_check_slot_distance: u64,
+         override_health_check: Arc<AtomicBool>,
+     ) -> Self {
+         Self {
+             optimistically_confirmed_bank,
+             highest_finalized,
++            tower_blockstore,
+             health_check_slot_distance,
+             override_health_check,
+             #[cfg(test)]
+@@ -49,6 +53,22 @@ impl RpcHealth {
+             .map(|cert| cert.block().slot)
+     }
+ 
++    fn latest_tower_optimistic_slot(&self) -> Result<Slot, RpcHealthStatus> {
++        let Some(blockstore) = self.tower_blockstore.as_ref() else {
++            warn!("health check: Votor has not observed a finalized slot");
++            return Err(RpcHealthStatus::Unknown);
++        };
++        let mut optimistic_slot_infos = blockstore.get_latest_optimistic_slots(1).map_err(|err| {
++            warn!("health check: blockstore error: {err}");
++            RpcHealthStatus::Unknown
++        })?;
++        let Some((slot, _, _)) = optimistic_slot_infos.pop() else {
++            warn!("health check: blockstore does not contain any optimistically confirmed slots");
++            return Err(RpcHealthStatus::Unknown);
++        };
++        Ok(slot)
++    }
++
+     pub fn check(&self) -> RpcHealthStatus {
+         #[cfg(test)]
+         {
+@@ -70,9 +90,14 @@ impl RpcHealth {
+ 
+         // Votor may observe a finalization certificate before this node has replayed and rooted
+         // the corresponding block.
+-        let Some(cluster_latest_slot) = self.highest_finalized_slot() else {
+-            warn!("health check: Votor has not observed a finalized slot");
+-            return RpcHealthStatus::Unknown;
++        // sol-drivechain: a tower chain has no Votor certificate, so the cluster tip is the latest
++        // optimistically confirmed slot in the blockstore.
++        let cluster_latest_slot = match self.highest_finalized_slot() {
++            Some(slot) => slot,
++            None => match self.latest_tower_optimistic_slot() {
++                Ok(slot) => slot,
++                Err(status) => return status,
++            },
+         };
+ 
+         if my_latest_optimistically_confirmed_slot
+@@ -98,6 +123,7 @@ impl RpcHealth {
+         Arc::new(Self::new(
+             optimistically_confirmed_bank,
+             Arc::default(),
++            None,
+             42,
+             Arc::new(AtomicBool::new(false)),
+         ))
+@@ -118,7 +144,11 @@ pub mod tests {
+             consensus_message::Block,
+         },
+         solana_bls_signatures::{BLS_SIGNATURE_AFFINE_SIZE, Signature as BLSSignature},
+-        solana_ledger::genesis_utils::{GenesisConfigInfo, create_genesis_config},
++        solana_hash::Hash,
++        solana_ledger::{
++            genesis_utils::{GenesisConfigInfo, create_genesis_config},
++            get_tmp_ledger_path_auto_delete,
++        },
+         solana_runtime::{
+             bank::{Bank, SlotLeader},
+             bank_forks::BankForks,
+@@ -141,6 +171,7 @@ pub mod tests {
+         let health = RpcHealth::new(
+             optimistically_confirmed_bank.clone(),
+             highest_finalized.clone(),
++            None,
+             health_check_slot_distance,
+             override_health_check.clone(),
+         );
+@@ -176,4 +207,34 @@ pub mod tests {
+         optimistically_confirmed_bank.write().unwrap().bank = bank31;
+         assert_eq!(health.check(), RpcHealthStatus::Ok);
+     }
++
++    #[test]
++    fn test_get_health_tower_uses_blockstore_optimistic_slots() {
++        let GenesisConfigInfo { genesis_config, .. } = create_genesis_config(100);
++        let bank = Bank::new_for_tests(&genesis_config);
++        let bank_forks = BankForks::new_rw_arc(bank);
++        let optimistically_confirmed_bank =
++            OptimisticallyConfirmedBank::locked_from_bank_forks_root(&bank_forks);
++        let bank0 = bank_forks.read().unwrap().root_bank();
++        let ledger_path = get_tmp_ledger_path_auto_delete!();
++        let blockstore = Arc::new(Blockstore::open(ledger_path.path()).unwrap());
++        let health = RpcHealth::new(
++            optimistically_confirmed_bank.clone(),
++            Arc::default(),
++            Some(blockstore.clone()),
++            10,
++            Arc::new(AtomicBool::new(false)),
++        );
++
++        assert_eq!(health.check(), RpcHealthStatus::Unknown);
++
++        blockstore
++            .insert_optimistic_slot(30, &Hash::default(), 0)
++            .unwrap();
++        assert_eq!(health.check(), RpcHealthStatus::Behind { num_slots: 30 });
++
++        let bank20 = Arc::new(Bank::new_from_parent(bank0, SlotLeader::default(), 20));
++        optimistically_confirmed_bank.write().unwrap().bank = bank20;
++        assert_eq!(health.check(), RpcHealthStatus::Ok);
++    }
+ }
+diff --git a/rpc/src/rpc_service.rs b/rpc/src/rpc_service.rs
+index 2fca9bd..d0e7e6c 100644
+--- a/rpc/src/rpc_service.rs
++++ b/rpc/src/rpc_service.rs
+@@ -626,6 +626,7 @@ impl JsonRpcService {
+         let health = Arc::new(RpcHealth::new(
+             Arc::clone(&optimistically_confirmed_bank),
+             highest_finalized,
++            Some(Arc::clone(&blockstore)),
+             config.health_check_slot_distance,
+             override_health_check,
+         ));
 diff --git a/rpc/src/rpc_subscriptions.rs b/rpc/src/rpc_subscriptions.rs
-index 88b2b2b..483f55c 100644
+index 09cf5e9..a5e2d04 100644
 --- a/rpc/src/rpc_subscriptions.rs
 +++ b/rpc/src/rpc_subscriptions.rs
-@@ -133,6 +133,12 @@ impl std::fmt::Debug for NotificationEntry {
+@@ -147,6 +147,12 @@ impl std::fmt::Debug for NotificationEntry {
  }
  
  #[allow(clippy::type_complexity)]
@@ -2247,7 +2496,7 @@ index 88b2b2b..483f55c 100644
  fn check_commitment_and_notify<P, S, B, F, X, I>(
      params: &P,
      subscription: &SubscriptionInfo,
-@@ -142,6 +148,7 @@ fn check_commitment_and_notify<P, S, B, F, X, I>(
+@@ -156,6 +162,7 @@ fn check_commitment_and_notify<P, S, B, F, X, I>(
      filter_results: F,
      notifier: &RpcNotifier,
      is_final: bool,
@@ -2255,7 +2504,7 @@ index 88b2b2b..483f55c 100644
  ) -> bool
  where
      S: Clone + Serialize,
-@@ -152,8 +159,15 @@ where
+@@ -166,8 +173,15 @@ where
  {
      let mut notified = false;
      let bank = bank_forks.read().unwrap().get(slot);
@@ -2272,7 +2521,7 @@ index 88b2b2b..483f55c 100644
          let mut w_last_notified_slot = subscription.last_notified_slot.write().unwrap();
          let (filter_results, result_slot) =
              filter_results(results, params, *w_last_notified_slot, bank);
-@@ -471,7 +485,9 @@ fn initial_last_notified_slot(
+@@ -621,7 +635,9 @@ fn initial_last_notified_slot(
              };
  
              let bank = bank_forks.read().unwrap().get(slot)?;
@@ -2283,7 +2532,7 @@ index 88b2b2b..483f55c 100644
          }
          _ => None,
      }
-@@ -958,6 +974,7 @@ impl RpcSubscriptions {
+@@ -1167,6 +1183,7 @@ impl RpcSubscriptions {
                              filter_account_result,
                              notifier,
                              false,
@@ -2291,7 +2540,7 @@ index 88b2b2b..483f55c 100644
                          );
  
                          if notified {
-@@ -1062,6 +1079,7 @@ impl RpcSubscriptions {
+@@ -1198,6 +1215,7 @@ impl RpcSubscriptions {
                              filter_logs_results,
                              notifier,
                              false,
@@ -2299,7 +2548,7 @@ index 88b2b2b..483f55c 100644
                          );
  
                          if notified {
-@@ -1083,6 +1101,7 @@ impl RpcSubscriptions {
+@@ -1219,6 +1237,7 @@ impl RpcSubscriptions {
                              filter_program_results,
                              notifier,
                              false,
@@ -2307,7 +2556,7 @@ index 88b2b2b..483f55c 100644
                          );
  
                          if notified {
-@@ -1103,7 +1122,8 @@ impl RpcSubscriptions {
+@@ -1239,7 +1258,8 @@ impl RpcSubscriptions {
                              },
                              filter_signature_result,
                              notifier,
@@ -2317,7 +2566,7 @@ index 88b2b2b..483f55c 100644
                          );
  
                          if notified {
-@@ -1240,6 +1260,21 @@ pub(crate) mod tests {
+@@ -1376,6 +1396,21 @@ pub(crate) mod tests {
          std::{collections::HashSet, sync::atomic::AtomicU64},
      };
  
@@ -2340,30 +2589,43 @@ index 88b2b2b..483f55c 100644
          lamports: u64,
          subscription: u64,
 diff --git a/runtime/Cargo.toml b/runtime/Cargo.toml
-index 2c2292f..52634d7 100644
+index eac3061..5b12a81 100644
 --- a/runtime/Cargo.toml
 +++ b/runtime/Cargo.toml
-@@ -75,6 +75,7 @@ dashmap = { workspace = true, features = ["rayon", "raw-api", "serde"] }
- imbl = { workspace = true, features = ["rayon", "serde"] }
+@@ -77,6 +77,7 @@ dashmap = { workspace = true, features = ["rayon", "raw-api"] }
+ imbl = { workspace = true, features = ["rayon"] }
  itertools = { workspace = true }
  libc = { workspace = true }
 +hex = { workspace = true }
  log = { workspace = true }
  mockall = { workspace = true }
  num-derive = { workspace = true }
-@@ -90,6 +91,7 @@ serde_json = { workspace = true }
- serde_with = { workspace = true }
+@@ -90,6 +91,7 @@ serde = { workspace = true }
+ serde_json = { workspace = true }
  shuttle = { workspace = true, optional = true }
- smallvec = { workspace = true, features = ["serde"] }
+ smallvec = { workspace = true }
 +sol-drivechain-bmm = { workspace = true }
- solana-account = { workspace = true }
+ solana-account = { workspace = true, features = ["wincode"] }
+ solana-account-decoder = { workspace = true }
  solana-account-info = { workspace = true }
- solana-accounts-db = { workspace = true }
+diff --git a/runtime/proptest-regressions/bank/fee_distribution.txt b/runtime/proptest-regressions/bank/fee_distribution.txt
+new file mode 100644
+index 0000000..2840e1c
+--- /dev/null
++++ b/runtime/proptest-regressions/bank/fee_distribution.txt
+@@ -0,0 +1,7 @@
++# Seeds for failure cases proptest has generated in the past. It is
++# automatically read and these particular cases re-run before any
++# novel cases are generated.
++#
++# It is recommended to check this file in to source control so that
++# everyone who runs the test benefits from these saved cases.
++cc 2c44d5fdd9b5fea4dd0df33cde833e15387ca0c0ea59e8126ca61a648de4a45c # shrinks to commission = 0, total_fee = 890880
 diff --git a/runtime/src/bank.rs b/runtime/src/bank.rs
-index c8399cb..ba8e983 100644
+index 5c30cc9..7d40546 100644
 --- a/runtime/src/bank.rs
 +++ b/runtime/src/bank.rs
-@@ -233,6 +233,7 @@ use {
+@@ -251,6 +251,7 @@ use {
  mod accounts_lt_hash;
  mod address_lookup_table;
  pub mod bank_hash_details;
@@ -2371,28 +2633,29 @@ index c8399cb..ba8e983 100644
  pub mod builtins;
  mod check_transactions;
  pub mod entry_bytes_budget;
-@@ -1163,6 +1164,20 @@ fn create_stake_history_account(
-     account
+@@ -1213,6 +1214,21 @@ struct NewEpochBundle {
+     update_rewards_with_thread_pool_time_us: u64,
  }
  
 +/// sol-drivechain: features that mint or burn lamports, or that put another
 +/// consensus in place of BMM. No feature account can turn them on.
-+pub fn never_active_features() -> [Pubkey; 7] {
++pub fn never_active_features() -> [Pubkey; 8] {
 +    [
 +        feature_set::validator_admission_ticket::id(),
 +        feature_set::pico_inflation::id(),
-+        feature_set::full_inflation::devnet_and_testnet::id(),
 +        feature_set::full_inflation::mainnet::certusone::enable::id(),
 +        feature_set::full_inflation::mainnet::certusone::vote::id(),
++        feature_set::remove_runtime_float_ops::id(),
++        feature_set::double_disinflation_rate::id(),
 +        feature_set::alpenglow::id(),
 +        feature_set::alpenglow_fast_leader_handover::id(),
 +    ]
 +}
 +
  impl Bank {
-     fn default_with_accounts(accounts: Accounts) -> Self {
-         let partitioned_rewards_stake_account_stores_per_block = accounts
-@@ -1974,6 +1989,7 @@ impl Bank {
+     fn default_with_bank_rc(rc: BankRc) -> Self {
+         let partitioned_rewards_stake_account_stores_per_block = rc
+@@ -2112,6 +2128,7 @@ impl Bank {
          // Update sysvars before processing transactions
          let (_, update_sysvars_time_us) = measure_us!({
              self.update_slot_hashes();
@@ -2400,26 +2663,26 @@ index c8399cb..ba8e983 100644
              self.update_stake_history(Some(parent_epoch));
  
              if self.is_alpenglow() {
-@@ -3051,6 +3067,7 @@ impl Bank {
-             self.finish_accounts_lt_hash_updates();
-             *hash = self.hash_internal_state();
-             self.rc.accounts.accounts_db.mark_slot_frozen(self.slot());
+@@ -3317,6 +3334,7 @@ impl Bank {
+                 .accounts
+                 .accounts_db
+                 .mark_bank_frozen(self.bank_id());
 +            self.keep_bmm_answers();
          }
      }
  
-@@ -3325,6 +3342,10 @@ impl Bank {
-         let transaction_configuration =
-             TransactionConfiguration::try_from_sanitized_message(message, &self.feature_set)
-                 .ok()?;
+@@ -3603,6 +3621,10 @@ impl Bank {
+         message: &impl SVMStaticMessage,
+         transaction_configuration: &TransactionConfiguration,
+     ) -> u64 {
 +        // sol-drivechain: the same waiver as the execution gives a staked vote.
 +        if self.is_staked_simple_vote_message(message) {
-+            return Some(transaction_configuration.priority_fee_lamports);
++            return transaction_configuration.priority_fee_lamports;
 +        }
-         Some(solana_fee::calculate_fee(
+         solana_fee::calculate_fee(
              message,
              self.fee_structure().lamports_per_signature,
-@@ -3999,6 +4020,15 @@ impl Bank {
+@@ -4312,6 +4334,15 @@ impl Bank {
          ));
          timings.saturating_add_in_place(ExecuteTimingType::CheckUs, check_us);
  
@@ -2434,8 +2697,8 @@ index c8399cb..ba8e983 100644
 +
          let (blockhash, blockhash_lamports_per_signature) =
              self.last_blockhash_and_lamports_per_signature();
-         let effective_epoch_of_deployments =
-@@ -4021,7 +4051,7 @@ impl Bank {
+ 
+@@ -4338,7 +4369,7 @@ impl Bank {
              rent: self.rent_collector.rent.clone(),
          };
  
@@ -2444,7 +2707,7 @@ index c8399cb..ba8e983 100644
              .transaction_processor
              .load_and_execute_sanitized_transactions(
                  self,
-@@ -4030,6 +4060,7 @@ impl Bank {
+@@ -4347,6 +4378,7 @@ impl Bank {
                  &processing_environment,
                  &processing_config,
              );
@@ -2452,14 +2715,12 @@ index c8399cb..ba8e983 100644
  
          // Accumulate the errors returned by the batch processor.
          error_counters.accumulate(&sanitized_output.error_metrics);
-@@ -4473,14 +4504,9 @@ impl Bank {
+@@ -4779,12 +4811,9 @@ impl Bank {
              .collect()
      }
  
 -    fn run_incinerator(&self) {
--        if let Some((account, _)) =
--            self.get_account_modified_since_parent_with_fixed_root(&incinerator::id())
--        {
+-        if let Some((account, _)) = self.get_account_modified_since_parent(&incinerator::id()) {
 -            self.capitalization.fetch_sub(account.lamports(), Relaxed);
 -            self.store_account(&incinerator::id(), &AccountSharedData::default());
 -        }
@@ -2470,15 +2731,15 @@ index c8399cb..ba8e983 100644
  
      /// Returns the accounts, sorted by pubkey, that were part of accounts lt hash calculation
      /// This is used when writing a bank hash details file.
-@@ -5143,6 +5169,7 @@ impl Bank {
+@@ -5429,6 +5458,7 @@ impl Bank {
+             .load_by_program_slot(self.slot(), self.bank_id(), None)
      }
  
-     // if you want get_account_modified_since_parent without fixed_root, please define so...
 +    #[cfg(test)]
-     fn get_account_modified_since_parent_with_fixed_root(
+     fn get_account_modified_since_parent(
          &self,
          pubkey: &Pubkey,
-@@ -6296,7 +6323,16 @@ impl Bank {
+@@ -6521,7 +6551,16 @@ impl Bank {
          let mut pending = AHashSet::new();
          let slot = self.slot();
  
@@ -2493,14 +2754,14 @@ index c8399cb..ba8e983 100644
 +                continue;
 +            }
              let mut activated = None;
-             if let Some(account) = self.get_account_with_fixed_root(feature_id)
+             if let Some(account) = self.get_account(feature_id)
                  && let Some(feature) = feature::state::from_account(&account)
 diff --git a/runtime/src/bank/bmm.rs b/runtime/src/bank/bmm.rs
 new file mode 100644
-index 0000000..ab6acc7
+index 0000000..9cafa86
 --- /dev/null
 +++ b/runtime/src/bank/bmm.rs
-@@ -0,0 +1,1155 @@
+@@ -0,0 +1,1163 @@
 +//! sol-drivechain: the settle and credit pre-checks.
 +//!
 +//! `settle_bmm(H, M, S)` pays the payee of the commitment in eCash block M at
@@ -2522,7 +2783,6 @@ index 0000000..ab6acc7
 +
 +use {
 +    super::Bank,
-+    bincode::Options,
 +    sol_drivechain_bmm::{
 +        BLOCK_RECORD_LEN, BLOCK_RECORD_STRIDE, BMM_ANSWER_ID, BMM_BLOCKS_ID, BMM_PAID_ID,
 +        BMM_PARAMS_ID, ChainParams, CreditQuestion, Credits, DEFAULT_CONFIRMATIONS,
@@ -2534,18 +2794,19 @@ index 0000000..ab6acc7
 +    },
 +    solana_account::{Account, AccountSharedData, ReadableAccount, WritableAccount},
 +    solana_hash::Hash,
-+    solana_packet::PACKET_DATA_SIZE,
 +    solana_pubkey::Pubkey,
-+    solana_runtime_transaction::transaction_with_meta::TransactionWithMeta,
++    solana_runtime_transaction::transaction_with_meta::{
++        StaticMessageWithMeta, TransactionWithMeta,
++    },
 +    solana_svm::{
 +        account_loader::TransactionCheckResult,
 +        transaction_processing_result::{
 +            TransactionProcessingResult, TransactionProcessingResultExtensions,
 +        },
 +    },
-+    solana_svm_transaction::svm_message::SVMMessage,
++    solana_svm_transaction::svm_message::SVMStaticMessage,
 +    solana_transaction_error::TransactionError,
-+    solana_vote_interface::instruction::VoteInstruction,
++    solana_vote::vote_parser::deserialize_vote_instruction,
 +};
 +
 +/// Who runs the batch, which sets the depth and the wait of the check.
@@ -2600,7 +2861,7 @@ index 0000000..ab6acc7
 +            let mut account = match old {
 +                Some(old) if old.data().len() == BLOCK_RECORD_LEN => old.clone(),
 +                _ => AccountSharedData::from(Account {
-+                    lamports: self.inherit_specially_retained_account_fields(old).0,
++                    lamports: self.inherit_lamports(old),
 +                    data: vec![0; BLOCK_RECORD_LEN],
 +                    owner: solana_sdk_ids::sysvar::id(),
 +                    ..Account::default()
@@ -2711,14 +2972,14 @@ index 0000000..ab6acc7
 +    /// True for a simple vote that pays no signature fee: one vote state
 +    /// update, whose vote account holds at least 1/`MIN_VOTE_STAKE_PARTS` of
 +    /// the epoch stake and whose authorized voter signs it.
-+    pub fn is_staked_vote(&self, tx: &impl TransactionWithMeta) -> bool {
++    pub fn is_staked_vote(&self, tx: &impl StaticMessageWithMeta) -> bool {
 +        tx.is_simple_vote_transaction()
 +            && is_vote_state_update(tx)
 +            && self.is_staked_vote_message(tx)
 +    }
 +
 +    /// The same rule for a message alone, as a fee estimate sees it.
-+    pub(super) fn is_staked_simple_vote_message(&self, message: &impl SVMMessage) -> bool {
++    pub(super) fn is_staked_simple_vote_message(&self, message: &impl SVMStaticMessage) -> bool {
 +        let signatures = vec![
 +            solana_signature::Signature::default();
 +            usize::try_from(message.num_transaction_signatures())
@@ -2735,11 +2996,12 @@ index 0000000..ab6acc7
 +        simple && is_vote_state_update(message) && self.is_staked_vote_message(message)
 +    }
 +
-+    fn is_staked_vote_message(&self, tx: &impl SVMMessage) -> bool {
++    // A simple vote is a legacy message, so its static keys are all its keys.
++    fn is_staked_vote_message(&self, tx: &impl SVMStaticMessage) -> bool {
 +        let Some((_, instruction)) = tx.program_instructions_iter().next() else {
 +            return false;
 +        };
-+        let account_keys = tx.account_keys();
++        let account_keys = tx.static_account_keys();
 +        let Some(vote_key) = instruction
 +            .accounts
 +            .first()
@@ -3019,17 +3281,13 @@ index 0000000..ab6acc7
 +
 +/// True when the first instruction is one TowerSync or UpdateVoteState, in
 +/// any of their forms.
-+fn is_vote_state_update(message: &impl SVMMessage) -> bool {
++fn is_vote_state_update(message: &impl SVMStaticMessage) -> bool {
 +    message
 +        .program_instructions_iter()
 +        .next()
 +        .is_some_and(|(_, instruction)| {
-+            bincode::options()
-+                .with_limit(PACKET_DATA_SIZE as u64)
-+                .with_fixint_encoding()
-+                .allow_trailing_bytes()
-+                .deserialize_from::<_, VoteInstruction>(instruction.data)
-+                .is_ok_and(|instruction| instruction.is_single_vote_state_update())
++            deserialize_vote_instruction(instruction.data)
++                .is_some_and(|instruction| instruction.is_single_vote_state_update())
 +        })
 +}
 +
@@ -3098,7 +3356,11 @@ index 0000000..ab6acc7
 +        solana_runtime_transaction::runtime_transaction::RuntimeTransaction,
 +        solana_signer::Signer,
 +        solana_svm::account_loader::CheckedTransactionDetails,
-+        solana_transaction::{Transaction, sanitized::SanitizedTransaction},
++        solana_transaction::{
++            Transaction,
++            sanitized::{MessageHash, SanitizedTransaction},
++            versioned::VersionedTransaction,
++        },
 +        solana_vote_program::{
 +            vote_instruction,
 +            vote_state::{TowerSync, Vote, VoteStateUpdate},
@@ -3383,7 +3645,14 @@ index 0000000..ab6acc7
 +                ..Default::default()
 +            },
 +        );
-+        let tx = RuntimeTransaction::from_transaction_for_tests(tx);
++        let tx = RuntimeTransaction::try_create(
++            VersionedTransaction::from(tx),
++            MessageHash::Compute,
++            None,
++            bank,
++            bank.get_reserved_account_keys(),
++        )
++        .unwrap();
 +        let fee = bank
 +            .waive_staked_vote_fees(&[tx], vec![Ok(details)])
 +            .0
@@ -3657,10 +3926,10 @@ index 0000000..ab6acc7
 +    }
 +}
 diff --git a/runtime/src/bank/fee_distribution.rs b/runtime/src/bank/fee_distribution.rs
-index 1a9972d..a4c4975 100644
+index 9f76944..a8aa8e2 100644
 --- a/runtime/src/bank/fee_distribution.rs
 +++ b/runtime/src/bank/fee_distribution.rs
-@@ -112,7 +112,9 @@ impl Bank {
+@@ -132,7 +132,9 @@ impl Bank {
          // needing fee-rate-governor
          static_assertions::const_assert!(solana_fee_calculator::DEFAULT_BURN_PERCENT <= 100);
  
@@ -3670,8 +3939,8 @@ index 1a9972d..a4c4975 100644
 +        0
      }
  
-     /// Attempts to deposit the given `deposit` amount into the fee collector account.
-@@ -123,33 +125,10 @@ impl Bank {
+     /// Attempts to deposit the given `deposit` amount into the fee collector
+@@ -148,37 +150,12 @@ impl Bank {
              return 0;
          }
  
@@ -3680,8 +3949,11 @@ index 1a9972d..a4c4975 100644
 -        // epoch. This is the vote account state used to build the leader
 -        // schedule for the current epoch, which *DOES NOT* correspond to
 -        // `Bank::current_epoch_stakes()`.
--        let feature_snapshot = self.feature_set.snapshot();
--        let collector_id = if feature_snapshot.custom_commission_collector {
++        // sol-drivechain: every fee goes to the bridge treasury. A validator
++        // gets fees only when it wins a BMM bid on eCash and settles it. The
++        // full commission keeps the delegator share at zero.
+         let feature_snapshot = self.feature_set.snapshot();
+-        let (collector_id, commission_bps) = if feature_snapshot.custom_commission_collector {
 -            let vote_account = self
 -                .epoch_stakes
 -                .get(&self.epoch)
@@ -3692,28 +3964,30 @@ index 1a9972d..a4c4975 100644
 -                        .get(&self.leader.vote_address)
 -                })
 -                .expect("The vote account for the leader must exist");
--            // Protection in case the leader is on a vote state without a
--            // collector id, which can happen if a dormant pre-v4 vote state
--            // accrues stake.
--            vote_account
--                .vote_state_view()
--                .block_revenue_collector()
--                .unwrap_or(&self.leader.id)
+-            (
+-                // Protection in case the leader is on a vote state without a
+-                // collector id, which can happen if a dormant pre-v4 vote state
+-                // accrues stake.
+-                vote_account
+-                    .vote_state_view()
+-                    .block_revenue_collector()
+-                    .unwrap_or(&self.leader.id),
+-                // For pre-v4 vote states, defaults to the max of 10_000 bps
+-                vote_account.vote_state_view().block_revenue_commission(),
+-            )
 -        } else {
--            &self.leader.id
+-            (&self.leader.id, MAX_BPS)
 -        };
-+        // sol-drivechain: every fee goes to the bridge treasury. A validator
-+        // gets fees only when it wins a BMM bid on eCash and settles it.
 +        let treasury = sol_drivechain_bmm::treasury();
-+        let collector_id = &treasury;
++        let (collector_id, commission_bps) = (&treasury, MAX_BPS);
  
-         match self.deposit_fees(collector_id, deposit) {
-             Ok(post_balance) => {
+         let (validator_fee, delegator_fee) = if feature_snapshot.block_revenue_sharing {
+             let clamped_commission_bps = u128::from(commission_bps.min(MAX_BPS));
 diff --git a/runtime/src/bank/tests.rs b/runtime/src/bank/tests.rs
-index 4adb0eb..56738fb 100644
+index dcba0c7..b0097d3 100644
 --- a/runtime/src/bank/tests.rs
 +++ b/runtime/src/bank/tests.rs
-@@ -4896,11 +4896,37 @@ fn test_incinerator() {
+@@ -5086,11 +5086,37 @@ fn test_incinerator() {
          .unwrap();
      assert_eq!(bank.get_balance(&incinerator::id()), burn_amount);
      bank.freeze();
@@ -3756,10 +4030,10 @@ index 4adb0eb..56738fb 100644
  
  #[test]
 diff --git a/runtime/src/bank_forks.rs b/runtime/src/bank_forks.rs
-index c4ae164..526c182 100644
+index 4af507d..612a4d3 100644
 --- a/runtime/src/bank_forks.rs
 +++ b/runtime/src/bank_forks.rs
-@@ -720,10 +720,13 @@ impl BankForks {
+@@ -716,10 +716,13 @@ impl BankForks {
          highest_super_majority_root: Option<Slot>,
      ) -> impl Iterator<Item = Slot> + '_ {
          let highest_super_majority_root = highest_super_majority_root.unwrap_or(root);
@@ -3774,9 +4048,25 @@ index c4ae164..526c182 100644
                      && *slot >= highest_super_majority_root
                      && self.descendants[slot].contains(&root));
              !keep
+diff --git a/runtime/src/genesis_utils.rs b/runtime/src/genesis_utils.rs
+index 9e6252c..a353575 100644
+--- a/runtime/src/genesis_utils.rs
++++ b/runtime/src/genesis_utils.rs
+@@ -382,6 +382,11 @@ pub fn activate_alpenglow_at_genesis(genesis_config: &mut GenesisConfig) {
+ }
+ 
+ fn configure_alpenglow_at_genesis(genesis_config: &mut GenesisConfig) {
++    // sol-drivechain: Alpenglow is never active, so a genesis holds no
++    // Alpenglow state.
++    if crate::bank::never_active_features().contains(&agave_feature_set::alpenglow::id()) {
++        return;
++    }
+     // PoH is in low power mode
+     genesis_config.poh_config.hashes_per_tick = None;
+ 
 diff --git a/sol-drivechain-bmm/Cargo.toml b/sol-drivechain-bmm/Cargo.toml
 new file mode 100644
-index 0000000..a75986f
+index 0000000..d4468f6
 --- /dev/null
 +++ b/sol-drivechain-bmm/Cargo.toml
 @@ -0,0 +1,30 @@
@@ -3805,7 +4095,7 @@ index 0000000..a75986f
 +solana-sha256-hasher = { workspace = true }
 +thiserror = { workspace = true, optional = true }
 +tokio = { workspace = true, features = ["rt", "time"], optional = true }
-+tonic = { workspace = true, features = ["transport"], optional = true }
++tonic = { workspace = true, features = ["codegen", "transport"], optional = true }
 +tonic-prost = { workspace = true, optional = true }
 +
 +[lints]
@@ -8032,10 +8322,10 @@ index 0000000..4ba39d4
 +}
 diff --git a/sol-drivechain-bmm/src/lib.rs b/sol-drivechain-bmm/src/lib.rs
 new file mode 100644
-index 0000000..e872bc8
+index 0000000..82fe242
 --- /dev/null
 +++ b/sol-drivechain-bmm/src/lib.rs
-@@ -0,0 +1,2126 @@
+@@ -0,0 +1,2132 @@
 +//! The eCash view of a SOL drivechain validator.
 +//!
 +//! Each validator reads the active eCash chain from its own enforcer. Before a
@@ -8670,7 +8960,11 @@ index 0000000..e872bc8
 +        .checked_div(BLOCK_RECORD_STRIDE)
 +        .and_then(|stride| stride.checked_rem(BLOCK_RECORD_ENTRIES as u64))
 +        .unwrap_or_default() as usize;
-+    if let Some(entry) = record.chunks_exact_mut(BLOCK_RECORD_ENTRY_LEN).nth(index) {
++    if let Some(entry) = record
++        .as_chunks_mut::<BLOCK_RECORD_ENTRY_LEN>()
++        .0
++        .get_mut(index)
++    {
 +        entry[..8].copy_from_slice(&block.slot.to_le_bytes());
 +        entry[8..40].copy_from_slice(&block.bank_hash);
 +        entry[40..48].copy_from_slice(&block.credited_height.to_le_bytes());
@@ -8682,7 +8976,9 @@ index 0000000..e872bc8
 +/// The blocks in a block record.
 +pub fn recorded_blocks(record: &[u8]) -> impl Iterator<Item = RecordedBlock> + '_ {
 +    record
-+        .chunks_exact(BLOCK_RECORD_ENTRY_LEN)
++        .as_chunks::<BLOCK_RECORD_ENTRY_LEN>()
++        .0
++        .iter()
 +        .filter_map(|entry| {
 +            let block = RecordedBlock {
 +                slot: u64::from_le_bytes(entry[..8].try_into().ok()?),
@@ -11735,10 +12031,10 @@ index 0000000..e945047
 +    }
 +}
 diff --git a/svm/src/account_loader.rs b/svm/src/account_loader.rs
-index b395d0f..3f467c3 100644
+index e06d6d1..21e74a6 100644
 --- a/svm/src/account_loader.rs
 +++ b/svm/src/account_loader.rs
-@@ -76,6 +76,10 @@ pub(crate) enum TransactionLoadResult {
+@@ -88,6 +88,10 @@ pub(crate) enum TransactionLoadResult {
  pub struct CheckedTransactionDetails {
      pub(crate) nonce_address: Option<Pubkey>,
      pub(crate) compute_budget_and_limits: SVMTransactionExecutionAndFeeBudgetLimits,
@@ -11749,7 +12045,7 @@ index b395d0f..3f467c3 100644
  }
  
  #[cfg(feature = "dev-context-only-utils")]
-@@ -88,6 +92,7 @@ impl Default for CheckedTransactionDetails {
+@@ -100,6 +104,7 @@ impl Default for CheckedTransactionDetails {
                  loaded_accounts_data_size_limit: 32,
                  fee_details: FeeDetails::default(),
              },
@@ -11757,7 +12053,7 @@ index b395d0f..3f467c3 100644
          }
      }
  }
-@@ -100,8 +105,54 @@ impl CheckedTransactionDetails {
+@@ -112,8 +117,54 @@ impl CheckedTransactionDetails {
          Self {
              nonce_address,
              compute_budget_and_limits,
@@ -11812,7 +12108,7 @@ index b395d0f..3f467c3 100644
  }
  
  #[derive(PartialEq, Eq, Debug, Clone)]
-@@ -709,6 +760,50 @@ mod tests {
+@@ -761,6 +812,50 @@ mod tests {
          },
      };
  
@@ -11864,19 +12160,20 @@ index b395d0f..3f467c3 100644
          let _ = env_logger::Builder::from_env(env_logger::Env::new().default_filter_or("error"))
              .format_timestamp_nanos()
 diff --git a/svm/src/transaction_processor.rs b/svm/src/transaction_processor.rs
-index 460a4d9..29b7c7b 100644
+index 9d0f85a..1db35b1 100644
 --- a/svm/src/transaction_processor.rs
 +++ b/svm/src/transaction_processor.rs
-@@ -3,7 +3,7 @@ use {
-         account_loader::{
-             AccountLoader, CheckedTransactionDetails, LoadedTransaction, TransactionCheckResult,
-             TransactionLoadResult, ValidatedTransactionDetails, load_transaction,
--            update_rent_exempt_status_for_account, validate_fee_payer,
-+            place_runtime_account, update_rent_exempt_status_for_account, validate_fee_payer,
+@@ -4,7 +4,8 @@ use {
+             AccountLoader, CheckedTransactionDetails, FeesOnlyTransaction, LoadedTransaction,
+             NoOpTransaction, TransactionCheckResult, TransactionLoadResult,
+             TransactionValidationResult, ValidatedTransactionDetails, fee_payer_load_filter,
+-            load_transaction, update_rent_exempt_status_for_account, validate_fee_payer,
++            load_transaction, place_runtime_account, update_rent_exempt_status_for_account,
++            validate_fee_payer,
          },
          account_overrides::AccountOverrides,
-         message_processor::process_message,
-@@ -465,6 +465,13 @@ impl<FG: ForkGraph> TransactionBatchProcessor<FG> {
+         nonce_info::NonceInfo,
+@@ -523,6 +524,13 @@ impl<FG: ForkGraph> TransactionBatchProcessor<FG> {
          // in the same batch may modify the same accounts. Transaction order is
          // preserved within entries written to the ledger.
          for (tx, check_result) in sanitized_txs.iter().zip(check_results) {
@@ -11887,10 +12184,10 @@ index 460a4d9..29b7c7b 100644
 +                }
 +                Err(error) => (Err(error), None),
 +            };
-             let (validate_result, validate_fees_us) =
-                 measure_us!(check_result.and_then(|tx_details| {
-                     Self::validate_transaction_nonce_and_fee_payer(
-@@ -482,12 +489,15 @@ impl<FG: ForkGraph> TransactionBatchProcessor<FG> {
+             let (validate_result, validate_fees_us) = measure_us!(match check_result {
+                 Ok(tx_details) => Self::validate_transaction_nonce_and_fee_payer(
+                     &mut account_loader,
+@@ -540,12 +548,15 @@ impl<FG: ForkGraph> TransactionBatchProcessor<FG> {
              execute_timings
                  .saturating_add_in_place(ExecuteTimingType::ValidateFeesUs, validate_fees_us);
  
@@ -11912,7 +12209,7 @@ index 460a4d9..29b7c7b 100644
              ));
              load_us = load_us.saturating_add(single_load_us);
  
-@@ -687,6 +697,7 @@ impl<FG: ForkGraph> TransactionBatchProcessor<FG> {
+@@ -767,6 +778,7 @@ impl<FG: ForkGraph> TransactionBatchProcessor<FG> {
          let CheckedTransactionDetails {
              nonce_address,
              compute_budget_and_limits,
@@ -11921,10 +12218,10 @@ index 460a4d9..29b7c7b 100644
  
          // If this is a nonce transaction, validate the nonce info.
 diff --git a/validator/Cargo.toml b/validator/Cargo.toml
-index 2b88952..d0ee0e7 100644
+index f903752..6d88791 100644
 --- a/validator/Cargo.toml
 +++ b/validator/Cargo.toml
-@@ -47,6 +47,7 @@ rayon = { workspace = true }
+@@ -52,6 +52,7 @@ rayon = { workspace = true }
  serde = { workspace = true }
  serde_json = { workspace = true }
  serde_yaml = { workspace = true }
@@ -11933,10 +12230,10 @@ index 2b88952..d0ee0e7 100644
  solana-accounts-db = { workspace = true }
  solana-clap-utils = { workspace = true }
 diff --git a/validator/src/commands/run/args.rs b/validator/src/commands/run/args.rs
-index a1683a4..a7beed5 100644
+index 37e0d93..70c8688 100644
 --- a/validator/src/commands/run/args.rs
 +++ b/validator/src/commands/run/args.rs
-@@ -499,6 +499,17 @@ pub fn add_args<'a>(app: App<'a, 'a>, default_args: &'a DefaultArgs) -> App<'a,
+@@ -393,6 +393,17 @@ pub fn add_args<'a>(app: App<'a, 'a>, default_args: &'a DefaultArgs) -> App<'a,
              .hidden(hidden_unless_forced())
              .help("Skip the check for PoH speed."),
      )
@@ -11954,20 +12251,44 @@ index a1683a4..a7beed5 100644
      .arg(
          Arg::with_name("no_os_network_limits_test")
              .hidden(hidden_unless_forced())
+diff --git a/validator/src/commands/run/args/tpu_config.rs b/validator/src/commands/run/args/tpu_config.rs
+index 52e2c77..1cbfe90 100644
+--- a/validator/src/commands/run/args/tpu_config.rs
++++ b/validator/src/commands/run/args/tpu_config.rs
+@@ -83,7 +83,9 @@ pub(crate) fn new_config(
+     };
+ 
+     Ok(ValidatorTpuConfig {
+-        vote_use_quic: false,
++        // sol-drivechain: a node binds only the QUIC tpu vote port, so a tower vote over UDP never
++        // lands.
++        vote_use_quic: true,
+         tpu_quic_server_config,
+         tpu_fwd_quic_server_config,
+         vote_quic_server_config,
 diff --git a/validator/src/commands/run/execute.rs b/validator/src/commands/run/execute.rs
-index 683eebb..8c6e2aa 100644
+index cdad3b5..62a6a85 100644
 --- a/validator/src/commands/run/execute.rs
 +++ b/validator/src/commands/run/execute.rs
-@@ -107,7 +107,7 @@ pub fn execute(
+@@ -68,7 +68,7 @@ use {
+         fs::File,
+         net::{IpAddr, Ipv4Addr, SocketAddr},
+         num::NonZeroUsize,
+-        path::PathBuf,
++        path::{Path, PathBuf},
+         str::{self, FromStr},
+         sync::{Arc, RwLock, atomic::AtomicBool},
+     },
+@@ -92,7 +92,7 @@ pub fn execute(
          unsafe { env::set_var("RUST_BACKTRACE", "1") }
      }
  
 -    let run_args = RunArgs::from_clap_arg_match(matches)?;
 +    let mut run_args = RunArgs::from_clap_arg_match(matches)?;
- 
-     let cli::thread_args::NumThreadConfig {
-         accounts_db_background_threads,
-@@ -271,6 +271,14 @@ pub fn execute(
+     // Canonicalize ledger path to avoid issues with symlink creation
+     let ledger_path = create_and_canonicalize_directory(&run_args.ledger_path).map_err(|err| {
+         format!(
+@@ -294,6 +294,14 @@ pub fn execute(
  
      let exit = Arc::new(AtomicBool::new(false));
  
@@ -11982,9 +12303,9 @@ index 683eebb..8c6e2aa 100644
      #[cfg(not(target_os = "linux"))]
      let _ = config;
  
-@@ -922,6 +930,18 @@ pub fn execute(
-     let mut ledger_lock = ledger_lockfile(&ledger_path);
-     let _ledger_write_guard = lock_ledger(&ledger_path, &mut ledger_lock);
+@@ -653,6 +661,18 @@ pub fn execute(
+         }
+     }
  
 +    if sol_drivechain_bmm::fork_choice::enabled() {
 +        if prepare_bmm_restart(&ledger_path, &mut validator_config)? {
@@ -12001,7 +12322,7 @@ index 683eebb..8c6e2aa 100644
      let start_progress = Arc::new(RwLock::new(ValidatorStartProgress::default()));
      let admin_service_post_init = Arc::new(RwLock::new(None));
      let (rpc_to_plugin_manager_sender, rpc_to_plugin_manager_receiver) =
-@@ -1045,6 +1065,17 @@ pub fn execute(
+@@ -749,6 +769,17 @@ pub fn execute(
          return Ok(());
      }
  
@@ -12019,15 +12340,15 @@ index 683eebb..8c6e2aa 100644
      // Bootstrap code above pushes a contact-info with more recent timestamp to
      // gossip. If the node is staked the contact-info lingers in gossip causing
      // false duplicate nodes error.
-@@ -1106,6 +1137,7 @@ pub fn execute(
-         },
-     };
+@@ -756,6 +787,7 @@ pub fn execute(
+     // the one pushed by bootstrap.
+     node.info.hot_swap_pubkey(identity_keypair.pubkey());
  
 +    let pair_push_exit = exit.clone();
      let validator = Validator::new_with_exit(
          node,
          identity_keypair,
-@@ -1131,6 +1163,28 @@ pub fn execute(
+@@ -774,6 +806,28 @@ pub fn execute(
      )
      .map_err(|err| format!("{err:?}"))?;
  
@@ -12056,7 +12377,7 @@ index 683eebb..8c6e2aa 100644
      if let Some(filename) = init_complete_file {
          File::create(filename).map_err(|err| format!("unable to create {filename}: {err}"))?;
      }
-@@ -1142,6 +1196,70 @@ pub fn execute(
+@@ -785,6 +839,70 @@ pub fn execute(
      Ok(())
  }
  

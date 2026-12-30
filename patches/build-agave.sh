@@ -58,9 +58,9 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-AGAVE_TAG="${AGAVE_TAG:-v4.2.2}"
+AGAVE_TAG="${AGAVE_TAG:-v4.5.2}"
 # A tag can move, so the build checks the commit too.
-AGAVE_COMMIT="${AGAVE_COMMIT:-c9c6f3287e26f24e3476e13e751aebe710191e89}"
+AGAVE_COMMIT="${AGAVE_COMMIT:-cc3309b573fc46ea7e5beece3bcfb2b455cf3599}"
 AGAVE_DIR="${AGAVE_DIR:-$HOME/src/agave}"
 AGAVE_REPO="${AGAVE_REPO:-https://github.com/anza-xyz/agave.git}"
 PATCH="$HERE/agave-sol-drivechain.patch"
