@@ -1,5 +1,5 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index bb23896..a3336a6 100644
+index bb23896..2fce1f5 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -355,6 +355,7 @@ name = "agave-reserved-account-keys"
@@ -58,18 +58,7 @@ index bb23896..a3336a6 100644
   "solana-account",
   "solana-accounts-db",
   "solana-address-lookup-table-interface",
-@@ -8467,6 +8488,10 @@ name = "solana-fee"
- version = "4.5.2"
- dependencies = [
-  "solana-fee-structure",
-+ "solana-instruction 4.0.0",
-+ "solana-message",
-+ "solana-pubkey 4.4.0",
-+ "solana-sdk-ids",
-  "solana-svm-transaction",
- ]
- 
-@@ -8558,6 +8583,7 @@ dependencies = [
+@@ -8558,6 +8579,7 @@ dependencies = [
   "serde",
   "serde_json",
   "serde_yaml",
@@ -77,7 +66,7 @@ index bb23896..a3336a6 100644
   "solana-account",
   "solana-bls-signatures",
   "solana-borsh",
-@@ -9065,6 +9091,7 @@ dependencies = [
+@@ -9065,6 +9087,7 @@ dependencies = [
   "scopeguard",
   "serde",
   "smallvec",
@@ -85,7 +74,7 @@ index bb23896..a3336a6 100644
   "solana-account",
   "solana-accounts-db",
   "solana-address-lookup-table-interface",
-@@ -9961,6 +9988,7 @@ dependencies = [
+@@ -9961,6 +9984,7 @@ dependencies = [
   "serde_json",
   "serial_test",
   "soketto",
@@ -93,7 +82,7 @@ index bb23896..a3336a6 100644
   "solana-account",
   "solana-account-decoder",
   "solana-accounts-db",
-@@ -10228,6 +10256,7 @@ dependencies = [
+@@ -10228,6 +10252,7 @@ dependencies = [
   "crossbeam-queue",
   "crossbeam-utils",
   "dashmap",
@@ -101,7 +90,7 @@ index bb23896..a3336a6 100644
   "imbl",
   "itertools 0.15.0",
   "libc",
-@@ -10246,6 +10275,7 @@ dependencies = [
+@@ -10246,6 +10271,7 @@ dependencies = [
   "serde_json",
   "shuttle",
   "smallvec",
@@ -109,7 +98,7 @@ index bb23896..a3336a6 100644
   "solana-account",
   "solana-account-decoder",
   "solana-account-info",
-@@ -12667,6 +12697,7 @@ dependencies = [
+@@ -12667,6 +12693,7 @@ dependencies = [
   "async-trait",
   "base64 0.22.1",
   "bytes",
@@ -117,7 +106,7 @@ index bb23896..a3336a6 100644
   "http 1.5.0",
   "http-body 1.0.1",
   "http-body-util",
-@@ -12675,6 +12706,7 @@ dependencies = [
+@@ -12675,6 +12702,7 @@ dependencies = [
   "hyper-util",
   "percent-encoding 2.3.2",
   "pin-project",
@@ -157,200 +146,18 @@ index 9e0245d..57428c0 100644
  solana-account = { workspace = true, features = ["wincode"] }
  solana-accounts-db = { workspace = true }
  solana-address-lookup-table-interface = { workspace = true }
-diff --git a/core/src/banking_stage/consumer.rs b/core/src/banking_stage/consumer.rs
-index acc4611..ca3ebc2 100644
---- a/core/src/banking_stage/consumer.rs
-+++ b/core/src/banking_stage/consumer.rs
-@@ -560,12 +560,17 @@ impl Consumer {
-     ) -> Result<(), TransactionError> {
-         let fee_payer = transaction.fee_payer();
-         let transaction_configuration = transaction.transaction_configuration(&bank.feature_set)?;
--        let fee = solana_fee::calculate_fee(
--            transaction,
--            bank.fee_structure().lamports_per_signature,
--            transaction_configuration.priority_fee_lamports,
--            bank.fee_features(),
--        );
-+        // sol-drivechain: the same waiver as the bank gives a staked vote.
-+        let fee = if bank.is_staked_vote(transaction) {
-+            transaction_configuration.priority_fee_lamports
-+        } else {
-+            solana_fee::calculate_fee(
-+                transaction,
-+                bank.fee_structure().lamports_per_signature,
-+                transaction_configuration.priority_fee_lamports,
-+                bank.fee_features(),
-+            )
-+        };
-         let mut fee_payer_account = bank
-             .get_account_if(fee_payer, fee_payer_load_filter)
-             .ok_or(TransactionError::InvalidAccountForFee)?;
-@@ -633,6 +638,84 @@ mod tests {
-         test_case::test_case,
-     };
- 
-+    #[test]
-+    fn test_staked_vote_passes_the_fee_check_with_no_spare_lamports() {
-+        use {
-+            solana_runtime::genesis_utils::{
-+                ValidatorVoteKeypairs, create_genesis_config_with_vote_accounts,
-+            },
-+            solana_vote_program::{
-+                vote_instruction,
-+                vote_state::{TowerSync, Vote},
-+            },
-+        };
-+        let staked = ValidatorVoteKeypairs::new_rand();
-+        let unstaked = ValidatorVoteKeypairs::new_rand();
-+        let mut genesis = create_genesis_config_with_vote_accounts(
-+            1_000_000_000_000,
-+            &[&staked, &unstaked],
-+            vec![1_000_000_000, 0],
-+        );
-+        genesis.genesis_config.fee_rate_governor =
-+            solana_fee_calculator::FeeRateGovernor::new(5_000, 0);
-+        let bank = Bank::new_for_tests(&genesis.genesis_config);
-+        let voter_of = |keys: &ValidatorVoteKeypairs| {
-+            let voter = bank
-+                .get_current_epoch_vote_accounts()
-+                .get(&keys.vote_keypair.pubkey())
-+                .and_then(|(_, account)| {
-+                    account
-+                        .vote_state_view()
-+                        .get_authorized_voter(bank.epoch())
-+                        .copied()
-+                });
-+            match voter {
-+                Some(voter) if voter == keys.node_keypair.pubkey() => {
-+                    keys.node_keypair.insecure_clone()
-+                }
-+                _ => keys.vote_keypair.insecure_clone(),
-+            }
-+        };
-+        let fee_check = |keys: &ValidatorVoteKeypairs, legacy: bool| {
-+            let voter = voter_of(keys);
-+            let minimum = bank.get_minimum_balance_for_rent_exemption(0);
-+            bank.store_account(
-+                &voter.pubkey(),
-+                &AccountSharedData::new(minimum, 0, &system_program::id()),
-+            );
-+            let instruction = if legacy {
-+                vote_instruction::vote(
-+                    &keys.vote_keypair.pubkey(),
-+                    &voter.pubkey(),
-+                    Vote::new(vec![0], Hash::default()),
-+                )
-+            } else {
-+                vote_instruction::tower_sync(
-+                    &keys.vote_keypair.pubkey(),
-+                    &voter.pubkey(),
-+                    TowerSync::new_from_slot(0, Hash::default()),
-+                )
-+            };
-+            let tx = RuntimeTransaction::try_create(
-+                VersionedTransaction::from(Transaction::new_signed_with_payer(
-+                    &[instruction],
-+                    Some(&voter.pubkey()),
-+                    &[&voter],
-+                    bank.last_blockhash(),
-+                )),
-+                MessageHash::Compute,
-+                None,
-+                &bank,
-+                bank.get_reserved_account_keys(),
-+            )
-+            .unwrap();
-+            Consumer::check_fee_payer_unlocked(&bank, &tx, &mut TransactionErrorMetrics::default())
-+        };
-+        assert_eq!(fee_check(&staked, false), Ok(()));
-+        assert!(fee_check(&staked, true).is_err());
-+        assert!(fee_check(&unstaked, false).is_err());
-+    }
-+
-     struct TestFrame {
-         mint_keypair: Keypair,
-         bank: Arc<Bank>,
-diff --git a/core/src/block_creation_loop/rewards/certs_builder/entry.rs b/core/src/block_creation_loop/rewards/certs_builder/entry.rs
-index 0de3b5a..0cbc0e2 100644
---- a/core/src/block_creation_loop/rewards/certs_builder/entry.rs
-+++ b/core/src/block_creation_loop/rewards/certs_builder/entry.rs
-@@ -237,6 +237,7 @@ mod tests {
-     }
- 
-     #[test]
-+    #[ignore = "sol-drivechain: alpenglow is never active"]
-     fn validate_build_skip_cert() {
-         let slot = 123;
-         let max_validators = 5;
-@@ -261,6 +262,7 @@ mod tests {
-     }
- 
-     #[test]
-+    #[ignore = "sol-drivechain: alpenglow is never active"]
-     fn validate_build_notar_cert() {
-         let slot = 123;
-         let max_validators = 5;
-diff --git a/core/src/block_creation_loop/rewards/certs_builder/entry/notar_entry.rs b/core/src/block_creation_loop/rewards/certs_builder/entry/notar_entry.rs
-index a11e218..c11f7c3 100644
---- a/core/src/block_creation_loop/rewards/certs_builder/entry/notar_entry.rs
-+++ b/core/src/block_creation_loop/rewards/certs_builder/entry/notar_entry.rs
-@@ -104,6 +104,7 @@ mod tests {
-     };
- 
-     #[test]
-+    #[ignore = "sol-drivechain: alpenglow is never active"]
-     fn validator_add_vote() {
-         let slot = 123;
-         let max_validators = 5;
-@@ -127,6 +128,7 @@ mod tests {
-     }
- 
-     #[test]
-+    #[ignore = "sol-drivechain: alpenglow is never active"]
-     fn validate_build_cert() {
-         let slot = 123;
-         let max_validators = 5;
-@@ -170,6 +172,7 @@ mod tests {
-     }
- 
-     #[test]
-+    #[ignore = "sol-drivechain: alpenglow is never active"]
-     fn build_cert_falls_back_to_buildable_candidate() {
-         let slot = 123;
-         let max_validators = 5;
-diff --git a/core/src/block_creation_loop/rewards/certs_builder/entry/partial_cert.rs b/core/src/block_creation_loop/rewards/certs_builder/entry/partial_cert.rs
-index 73475d7..8dccc58 100644
---- a/core/src/block_creation_loop/rewards/certs_builder/entry/partial_cert.rs
-+++ b/core/src/block_creation_loop/rewards/certs_builder/entry/partial_cert.rs
-@@ -108,6 +108,7 @@ mod tests {
-     };
- 
-     #[test]
-+    #[ignore = "sol-drivechain: alpenglow is never active"]
-     fn validate_build_sig_bitmap() {
-         let slot = 123;
-         let max_validators = 2;
-@@ -134,6 +135,7 @@ mod tests {
-     }
- 
-     #[test]
-+    #[ignore = "sol-drivechain: alpenglow is never active"]
-     fn validate_add_vote() {
-         let slot = 123;
-         let max_validators = 2;
 diff --git a/core/src/bmm_fork_choice.rs b/core/src/bmm_fork_choice.rs
 new file mode 100644
-index 0000000..7af5fd0
+index 0000000..8bcecb8
 --- /dev/null
 +++ b/core/src/bmm_fork_choice.rs
-@@ -0,0 +1,518 @@
-+//! sol-drivechain: BMM checkpoints select the fork and move the root. The
-+//! decision logic is in `sol_drivechain_bmm::fork_choice`. This module feeds it
-+//! the bank forks, the deposit credits of each bank, and the eCash view, and
-+//! it keeps the anchors on disk.
+@@ -0,0 +1,509 @@
++//! sol-drivechain: Votor finalizes the blocks, and BMM checkpoints move the
++//! bank forks root. The decision logic is in `sol_drivechain_bmm::fork_choice`.
++//! This module feeds it the bank forks, the deposit credits of each bank, and
++//! the eCash view, and it keeps the anchors on disk.
 +
 +use {
-+    crate::consensus::{Tower, heaviest_subtree_fork_choice::HeaviestSubtreeForkChoice},
 +    sol_drivechain_bmm::{
 +        BMM_BLOCKS_ID, BlockHash, Credits, RecordedBlock, checkpoints,
 +        fork_choice::{
@@ -362,13 +169,12 @@ index 0000000..7af5fd0
 +    },
 +    solana_account::ReadableAccount,
 +    solana_clock::Slot,
-+    solana_pubkey::Pubkey,
 +    solana_runtime::{bank::Bank, bank_forks::BankForks},
 +    std::{
 +        collections::{HashMap, HashSet},
 +        io,
 +        path::{Path, PathBuf},
-+        sync::{Arc, RwLock},
++        sync::Arc,
 +    },
 +};
 +
@@ -488,7 +294,7 @@ index 0000000..7af5fd0
 +        let Some((tip_height, checkpoints, unmatched)) = checkpoints() else {
 +            return Ok(());
 +        };
-+        let recent = tip_height.saturating_sub(fork_choice::params().fallback_blocks);
++        let recent = tip_height.saturating_sub(PAIR_WINDOW);
 +        for height in unmatched
 +            .iter()
 +            .filter(|height| **height >= recent && !self.unmatched.contains(height))
@@ -570,11 +376,6 @@ index 0000000..7af5fd0
 +            tip_height,
 +            fork_choice::params(),
 +        );
-+        choice.fallback &= !fork_choice::pending_stops_fallback(
-+            &screened.pending,
-+            tip_height,
-+            fork_choice::params(),
-+        );
 +        let banks = &self.banks;
 +        let holds = |bank_hash: &BankHash| {
 +            banks.iter().any(|bank| bank.hash == *bank_hash) || below_root.holds(bank_hash)
@@ -586,14 +387,11 @@ index 0000000..7af5fd0
 +            holds,
 +            tip_height,
 +        );
-+        if choice.head != self.choice.head
-+            || choice.fallback != self.choice.fallback
-+            || choice.tied != self.choice.tied
-+        {
++        if choice.head != self.choice.head || choice.tied != self.choice.tied {
 +            info!(
 +                "BMM fork choice: head {:?} with {} checkpoints above root {root}, {} tied \
-+                 heads, eCash tip {tip_height}, fallback {}",
-+                choice.head, choice.count, choice.tied, choice.fallback
++                 heads, eCash tip {tip_height}",
++                choice.head, choice.count, choice.tied
 +            );
 +        }
 +        self.choice = choice;
@@ -626,23 +424,9 @@ index 0000000..7af5fd0
 +        deposits
 +    }
 +
-+    /// True when the stake votes move the root, because no checkpoint came for
-+    /// the fallback span.
-+    pub(crate) fn tower_roots(&self) -> bool {
-+        self.choice.fallback
-+    }
-+
-+    /// The bank to build on and vote on: the heaviest bank under the BMM
-+    /// head. `None` when no checkpoint is above the root.
-+    pub(crate) fn heaviest(
-+        &self,
-+        fork_choice: &HeaviestSubtreeForkChoice,
-+        bank_forks: &RwLock<BankForks>,
-+    ) -> Option<Arc<Bank>> {
-+        let bank_forks = bank_forks.read().unwrap();
-+        let head = bank_forks.get(self.choice.head?)?;
-+        let slot = fork_choice.best_slot(&(head.slot(), head.hash()))?.0;
-+        bank_forks.get(slot)
++    /// The anchor that the root must move to next, above `root`.
++    pub(crate) fn pending_root(&self, root: Slot) -> Option<Slot> {
++        self.choice.new_root.filter(|new_root| *new_root > root)
 +    }
 +
 +    /// The anchor that the root must move to. It writes the new anchors to
@@ -748,34 +532,36 @@ index 0000000..7af5fd0
 +    }
 +}
 +
-+/// Makes the tower fit the bank forks root `root` and the bank `heaviest`.
-+/// When the last vote is on the path of `heaviest`, only the tower root moves
-+/// up. Else the tower starts again from the lockouts that `heaviest` holds,
-+/// and the result is the old last vote: a vote at or below it would repeat an
-+/// older vote in gossip.
-+pub(crate) fn fit_tower(
-+    tower: &mut Tower,
-+    node: &Pubkey,
-+    vote_account: &Pubkey,
-+    root: Slot,
-+    heaviest: &Bank,
-+) -> Option<Slot> {
-+    let last = tower.last_voted_slot();
-+    let on_path =
-+        last.is_none_or(|last| last == heaviest.slot() || heaviest.ancestors.contains_key(&last));
-+    if on_path {
-+        if tower.root() < root {
-+            tower.set_bmm_root(root);
-+        }
-+        return None;
++/// Where a bank stands against the newest block that Votor finalized.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum VotorFinality {
++    /// Votor finalized the bank or a descendant of it.
++    Final,
++    /// The bank descends from the Votor root, so Votor can still finalize it.
++    NotYet,
++    /// The bank is on a branch that Votor did not finalize.
++    Conflict,
++}
++
++pub(crate) fn votor_finality(
++    bank_forks: &BankForks,
++    votor_root: Slot,
++    slot: Slot,
++) -> VotorFinality {
++    if slot == votor_root
++        || bank_forks
++            .get(votor_root)
++            .is_some_and(|bank| bank.ancestors.contains_key(&slot))
++    {
++        VotorFinality::Final
++    } else if bank_forks
++        .get(slot)
++        .is_some_and(|bank| bank.ancestors.contains_key(&votor_root))
++    {
++        VotorFinality::NotYet
++    } else {
++        VotorFinality::Conflict
 +    }
-+    warn!(
-+        "BMM fork choice resets the tower: last vote {last:?}, tower root {}, root {root}, bank {}",
-+        tower.root(),
-+        heaviest.slot()
-+    );
-+    *tower = Tower::new(node, vote_account, root, heaviest);
-+    last
 +}
 +
 +/// Applies the restart hold to `choice`, and writes `saved` when the hold
@@ -827,6 +613,23 @@ index 0000000..7af5fd0
 +    }
 +
 +    #[test]
++    fn votor_finality_follows_the_votor_root_branch() {
++        let genesis = solana_runtime::genesis_utils::create_genesis_config(100);
++        let bank_forks = BankForks::new_rw_arc(Bank::new_for_tests(&genesis.genesis_config));
++        let mut forks = bank_forks.write().unwrap();
++        for (parent, slot) in [(0, 1), (1, 2), (1, 3), (2, 4)] {
++            let parent = forks.get(parent).unwrap();
++            let leader = solana_runtime::bank::SlotLeader::default();
++            forks.insert(Bank::new_from_parent(parent, leader, slot));
++        }
++        assert_eq!(votor_finality(&forks, 2, 2), VotorFinality::Final);
++        assert_eq!(votor_finality(&forks, 2, 1), VotorFinality::Final);
++        assert_eq!(votor_finality(&forks, 2, 4), VotorFinality::NotYet);
++        assert_eq!(votor_finality(&forks, 2, 3), VotorFinality::Conflict);
++        assert_eq!(votor_finality(&forks, 2, 9), VotorFinality::Conflict);
++    }
++
++    #[test]
 +    fn a_failed_store_moves_no_final_root() {
 +        let mut bmm = bmm_with(Choice {
 +            new_root: Some(777_777),
@@ -851,28 +654,22 @@ index 0000000..7af5fd0
 +            }),
 +            ..Saved::default()
 +        };
-+        let mut choice = Choice {
-+            fallback: true,
-+            ..Choice::default()
-+        };
++        let mut choice = Choice::default();
 +        let ledger = PathBuf::from("/nonexistent/bmm-ledger");
 +        assert!(apply_hold(&mut choice, &mut saved, &ledger, |_| false, 51).is_err());
 +        assert_eq!(saved.hold, None);
 +        assert_eq!(saved.hold_pause_until, 52);
-+        assert!(choice.fallback);
 +    }
 +}
 diff --git a/core/src/commitment_service.rs b/core/src/commitment_service.rs
-index 4099f4d..ef0114d 100644
+index 4099f4d..f63d57a 100644
 --- a/core/src/commitment_service.rs
 +++ b/core/src/commitment_service.rs
-@@ -51,6 +51,13 @@ impl TowerCommitmentAggregationData {
+@@ -51,6 +51,11 @@ impl TowerCommitmentAggregationData {
      }
  }
  
 +/// sol-drivechain: `finalized` is the newest root that BMM checkpoints moved.
-+/// A stake root of a fallback is not final, because later pairs can select
-+/// another branch.
 +fn bmm_final_root(local_root: Slot) -> Slot {
 +    sol_drivechain_bmm::fork_choice::final_root().min(local_root)
 +}
@@ -880,21 +677,22 @@ index 4099f4d..ef0114d 100644
  fn get_highest_super_majority_root(mut rooted_stake: Vec<(Slot, u64)>, total_stake: u64) -> Slot {
      rooted_stake.sort_by(|a, b| a.0.cmp(&b.0).reverse());
      let mut stake_sum = 0;
-@@ -215,8 +222,11 @@ impl AggregateCommitmentService {
-             &aggregation_data.node_vote_state,
-         );
- 
--        let highest_super_majority_root =
--            get_highest_super_majority_root(rooted_stake, aggregation_data.total_stake);
-+        let highest_super_majority_root = if sol_drivechain_bmm::fork_choice::enabled() {
-+            bmm_final_root(aggregation_data.root)
-+        } else {
-+            get_highest_super_majority_root(rooted_stake, aggregation_data.total_stake)
-+        };
- 
-         let mut new_block_commitment = BlockCommitmentCache::new(
-             block_commitment,
-@@ -345,6 +355,14 @@ mod tests {
+@@ -193,6 +198,14 @@ impl AggregateCommitmentService {
+                 // Notarize (our first round vote in favor of a block) satisfies the Processed commitment level
+                 w_block_commitment_cache.set_slot(slot);
+             }
++            // sol-drivechain: the Votor root is `confirmed`, and the BMM root is
++            // `finalized`.
++            AlpenglowCommitmentType::Rooted if sol_drivechain_bmm::fork_choice::enabled() => {
++                w_block_commitment_cache.set_highest_confirmed_slot(slot);
++                let root = bmm_final_root(slot);
++                w_block_commitment_cache.set_root(root);
++                w_block_commitment_cache.set_highest_super_majority_root(root);
++            }
+             AlpenglowCommitmentType::Rooted => {
+                 // There is no distinction of OC, root, or finalized in Alpengow commitment.
+                 // Once votor selects a finalized bank as root, set all of these values.
+@@ -345,6 +358,14 @@ mod tests {
          },
      };
  
@@ -909,44 +707,6 @@ index 4099f4d..ef0114d 100644
      #[test]
      fn test_get_highest_super_majority_root() {
          assert_eq!(get_highest_super_majority_root(vec![], 10), 0);
-diff --git a/core/src/consensus.rs b/core/src/consensus.rs
-index 4c561bd..e385690 100644
---- a/core/src/consensus.rs
-+++ b/core/src/consensus.rs
-@@ -845,15 +845,13 @@ impl Tower {
-             }
-         }
- 
-+        // sol-drivechain: BMM moves the bank forks root, so a fork can split
-+        // below the tower root.
-         if let Some(root_slot) = vote_state.root_slot
-             && slot != root_slot
-+            && !ancestors.contains(&root_slot)
-         {
--            // This case should never happen because bank forks purges all
--            // non-descendants of the root every time root is set
--            assert!(
--                ancestors.contains(&root_slot),
--                "ancestors: {ancestors:?}, slot: {slot} root: {root_slot}"
--            );
-+            return true;
-         }
- 
-         false
-@@ -1679,6 +1677,13 @@ impl Tower {
-         self.vote_state.votes.retain(should_retain);
-     }
- 
-+    /// sol-drivechain: moves the tower root up to a BMM root that is on the
-+    /// path of the last vote, and drops the votes at or below it.
-+    pub fn set_bmm_root(&mut self, root: Slot) {
-+        self.initialize_root(root);
-+        self.initialize_lockouts(|vote| vote.slot() > root);
-+    }
-+
-     // Updating root is needed to correctly restore from newly-saved tower for the next
-     // boot
-     fn initialize_root(&mut self, root: Slot) {
 diff --git a/core/src/lib.rs b/core/src/lib.rs
 index 2900b8a..45b0953 100644
 --- a/core/src/lib.rs
@@ -960,22 +720,29 @@ index 2900b8a..45b0953 100644
  pub mod cluster_slots_service;
  pub mod commitment_service;
 diff --git a/core/src/replay_stage.rs b/core/src/replay_stage.rs
-index 926c5a8..36c5f93 100644
+index 926c5a8..f5dcf0d 100644
 --- a/core/src/replay_stage.rs
 +++ b/core/src/replay_stage.rs
 @@ -3,6 +3,7 @@ use {
      crate::{
          banking_stage::update_bank_forks_and_poh_recorder_for_new_tpu_bank,
          block_creation_loop::ReplayHighestFrozen,
-+        bmm_fork_choice::{self, BmmForkChoice},
++        bmm_fork_choice::{self, BmmForkChoice, VotorFinality},
          cluster_info_vote_listener::{
              DuplicateConfirmedSlotsReceiver, GossipVerifiedVoteHashReceiver, VoteTracker,
          },
-@@ -918,6 +919,18 @@ impl ReplayStage {
+@@ -124,6 +125,7 @@ mod update_parent;
+ use {
+     dead_slots::{
+         DeadSlotContext, DeadSlotDuplicateContext, DeadSlotNotifications, mark_replay_dead_slot,
++        send_invalid_bank,
+     },
+     update_parent::{
+         ChildBankReplayStart, child_bank_replay_start, handle_abandoned_bank,
+@@ -918,6 +920,28 @@ impl ReplayStage {
                  r_bank_forks.working_bank()
              };
              let mut last_threshold_failure_slot = 0;
-+            let mut bmm_vote_floor: Slot = sol_drivechain_bmm::fork_choice::vote_floor();
 +            let mut bmm_choice = BmmForkChoice::new(
 +                blockstore.ledger_path(),
 +                snapshot_controller.as_ref().map(|controller| {
@@ -987,196 +754,123 @@ index 926c5a8..36c5f93 100644
 +                &bank_forks.read().unwrap().root_bank(),
 +                &blockstore,
 +            );
++            let mut bmm_conflict = None;
++            // sol-drivechain: the root at a start is the BMM root, below the
++            // banks that the start replayed. `processed` starts at the newest.
++            if sol_drivechain_bmm::fork_choice::enabled() {
++                commitment::update_commitment_cache(
++                    &my_pubkey,
++                    CommitmentType::Notarize,
++                    working_bank.slot(),
++                    &votor_commitment_sender,
++                );
++            }
              // Thread pool to (maybe) replay multiple threads in parallel
              let replay_mode = if replay_forks_threads.get() == 1 {
                  ForkReplayMode::Serial
-@@ -1339,9 +1352,39 @@ impl ReplayStage {
-                     compute_slot_stats_time.stop();
- 
-                     let mut select_forks_time = Measure::start("select_forks_time");
--                    let (heaviest_bank, heaviest_bank_on_same_voted_fork) = tbft_structs
-+                    let (mut heaviest_bank, mut heaviest_bank_on_same_voted_fork) = tbft_structs
-                         .heaviest_subtree_fork_choice
-                         .select_forks(&frozen_banks, &tower, &progress, &ancestors, &bank_forks);
-+                    if let Some(bmm) = bmm_choice.as_mut() {
-+                        if let Err(error) = bmm.update(forks_root, &frozen_banks) {
-+                            panic!("cannot write the BMM fork choice state: {error}");
-+                        }
-+                        let bmm_heaviest =
-+                            bmm.heaviest(&tbft_structs.heaviest_subtree_fork_choice, &bank_forks);
-+                        if let Some(bmm_heaviest) = &bmm_heaviest
-+                            && bmm_heaviest.slot() != heaviest_bank.slot()
-+                        {
-+                            info!(
-+                                "BMM fork choice selects slot {} over slot {}",
-+                                bmm_heaviest.slot(),
-+                                heaviest_bank.slot()
-+                            );
-+                            heaviest_bank = bmm_heaviest.clone();
-+                            heaviest_bank_on_same_voted_fork = Some(heaviest_bank.clone());
-+                        }
-+                        if (tower.root() < forks_root || bmm_heaviest.is_some())
-+                            && let Some(last) = bmm_fork_choice::fit_tower(
-+                                &mut tower,
-+                                &my_pubkey,
-+                                &vote_account,
-+                                forks_root,
-+                                &heaviest_bank,
-+                            )
-+                        {
-+                            bmm_vote_floor = bmm_vote_floor.max(last);
-+                            heaviest_bank_on_same_voted_fork = Some(heaviest_bank.clone());
-+                        }
-+                    }
-                     select_forks_time.stop();
- 
-                     let mut select_vote_and_reset_forks_time =
-@@ -1360,6 +1403,9 @@ impl ReplayStage {
-                         &latest_validator_votes_for_frozen_banks,
-                         &tbft_structs.heaviest_subtree_fork_choice,
+@@ -1139,6 +1163,15 @@ impl ReplayStage {
+                         &highest_parent_ready,
+                         &replay_highest_frozen,
                      );
-+                    // sol-drivechain: after a tower reset, a vote at or below the old last
-+                    // vote would repeat an older vote in gossip.
-+                    let vote_bank = vote_bank.filter(|(bank, _)| bank.slot() > bmm_vote_floor);
-                     select_vote_and_reset_forks_time.stop();
- 
-                     if vote_bank.is_none() {
-@@ -1432,8 +1478,32 @@ impl ReplayStage {
-                             wait_to_vote_slot,
-                             migration_status.as_ref(),
-                             &mut tbft_structs,
-+                            bmm_choice.as_ref().is_none_or(BmmForkChoice::tower_roots),
-                         );
-                     }
-+                    if let Some(bmm) = bmm_choice.as_mut()
-+                        && let Some(last) = Self::handle_bmm_root(
++                    if let Some(bmm) = bmm_choice.as_mut() {
++                        Self::handle_bmm_root(
 +                            bmm,
-+                            &mut tower,
++                            &mut bmm_conflict,
++                            &process_bank_forks_context,
 +                            &my_pubkey,
-+                            &vote_account,
-+                            &bank_forks,
 +                            &mut progress,
-+                            &blockstore,
-+                            &leader_schedule_cache,
-+                            snapshot_controller.as_deref(),
-+                            rpc_subscriptions.as_deref(),
-+                            &block_commitment_cache,
-+                            &bank_notification_sender,
-+                            transaction_status_sender.as_ref(),
-+                            &mut has_new_vote_been_rooted,
-+                            &mut tracked_vote_transactions,
-+                            &drop_bank_sender,
-+                            &mut tbft_structs,
-+                        )
-+                    {
-+                        bmm_vote_floor = bmm_vote_floor.max(last);
++                        );
 +                    }
-                     voting_time.stop();
- 
-                     let mut reset_bank_time = Measure::start("reset_bank");
-@@ -1518,6 +1588,21 @@ impl ReplayStage {
-                                 last_reset_bank_descendants = vec![];
-                             }
- 
-+                            // sol-drivechain: a node that cannot vote still shows the bank that
-+                            // it builds on as `processed`, so a BMM bidder reads its branch.
-+                            if bmm_choice.is_some() && vote_bank.is_none() {
-+                                Self::update_commitment_cache(
-+                                    reset_bank.clone(),
-+                                    bank_forks.read().unwrap().root(),
-+                                    progress
-+                                        .get_fork_stats(reset_bank.slot())
-+                                        .map(|stats| stats.total_stake)
-+                                        .unwrap_or_default(),
-+                                    (vote_account, tower.vote_state.clone()),
-+                                    &lockouts_sender,
-+                                );
-+                            }
-+
-                             if let Some(last_voted_slot) = tower.last_voted_slot() {
-                                 // If the current heaviest bank is not a descendant of the last voted slot,
-                                 // there must be a partition
-@@ -2129,6 +2214,13 @@ impl ReplayStage {
-         // confirmed, what happens then? Should probably keep track of dumped list and skip things
-         // in `duplicate_slots_to_repair` that have already been dumped. Add test.
-         duplicate_slots_to_repair.retain(|duplicate_slot, correct_hash| {
-+            // sol-drivechain: a BMM switch prunes forks that the stake confirmed.
-+            // Such a slot is gone on purpose, so there is nothing to repair.
-+            if sol_drivechain_bmm::fork_choice::enabled()
-+                && bank_forks.read().unwrap().get(*duplicate_slot).is_none()
-+            {
-+                return false;
-+            }
-             // Should not dump duplicate slots if there is currently a poh bank building
-             // on top of that slot, as BankingStage might still be referencing/touching that state
-             // concurrently.
-@@ -3087,7 +3179,11 @@ impl ReplayStage {
-                 ("leader", next_leader_id.to_string(), String),
-             );
- 
--            if !Self::check_propagation_for_start_leader(poh_slot, parent_slot, progress_map) {
-+            // sol-drivechain: a leader on a branch that BMM selects keeps its
-+            // slots, even when a stake majority ignores its blocks.
-+            if !sol_drivechain_bmm::fork_choice::enabled()
-+                && !Self::check_propagation_for_start_leader(poh_slot, parent_slot, progress_map)
-+            {
-                 let latest_unconfirmed_leader_slot = progress_map
-                     .get_latest_leader_slot_must_exist(parent_slot)
-                     .expect(
-@@ -3216,16 +3312,21 @@ impl ReplayStage {
-         wait_to_vote_slot: Option<Slot>,
-         migration_status: &MigrationStatus,
-         tbft_structs: &mut TowerBFTStructures,
-+        tower_roots: bool,
-     ) {
-         assert!(!migration_status.is_alpenglow_enabled());
-         if bank.is_empty() {
-             datapoint_info!("replay_stage-voted_empty_bank", ("slot", bank.slot(), i64));
+                     let mut process_switch_bank_events_time =
+                         Measure::start("process_switch_bank_events_time");
+                     // BCL inserts its bank before publishing it to PoH, so check both states.
+@@ -4119,6 +4152,30 @@ impl ReplayStage {
+                         );
+                         return Ok(vec![]);
+                     }
++                    Err(err) if sol_drivechain_bmm::view().hold_if_not_ready(bank_slot) => {
++                        info!(
++                            "Holding slot {bank_slot} for a new replay after the BMM view had \
++                             no answer yet: {err:?}"
++                        );
++                        send_invalid_bank(bank, &process_active_banks_context.replay_vote_sender);
++                        Self::clear_slots(
++                            [bank_slot],
++                            bank_forks,
++                            progress,
++                            async_verification_freelist,
++                            process_active_banks_context
++                                .transaction_status_sender
++                                .as_ref()
++                                .map(|transaction_status_sender| {
++                                    (
++                                        transaction_status_sender,
++                                        TransactionHistoryPurgeSource::SoftDeadSlot,
++                                        TransactionHistoryPurgeInput::ReplayStage,
++                                    )
++                                }),
++                        )?;
++                        continue;
++                    }
+                     Err(err) => {
+                         mark_replay_dead_slot(
+                             bank,
+@@ -5362,6 +5419,25 @@ impl ReplayStage {
          }
-         trace!("handle votable bank {}", bank.slot());
--        let new_root = tower.record_bank_vote(bank).filter(|root| {
--            // We do not root during the migration - post genesis rooting is handled by votor
--            migration_status.should_report_commitment_or_root(*root)
--        });
-+        let new_root = tower
-+            .record_bank_vote(bank)
-+            .filter(|root| {
-+                // We do not root during the migration - post genesis rooting is handled by votor
-+                migration_status.should_report_commitment_or_root(*root)
-+            })
-+            // sol-drivechain: BMM checkpoints move the root, except in a fallback.
-+            .filter(|_| tower_roots);
  
-         if let Some(new_root) = new_root {
-             let highest_super_majority_root = Some(
-@@ -5186,6 +5287,90 @@ impl ReplayStage {
-         duplicate_confirmed_forks
+         let new_root = command.new_root.slot;
++        // sol-drivechain: the Votor root is the `confirmed` level. Only a BMM
++        // checkpoint moves the bank forks root. The transaction history of a
++        // Votor root is final, so `getBlock` serves it at `confirmed`.
++        if sol_drivechain_bmm::fork_choice::enabled() {
++            sol_drivechain_bmm::fork_choice::set_votor_root(new_root);
++            if let (Some(transaction_status_sender), Some(bank)) = (
++                context.transaction_status_sender.as_ref(),
++                context.bank_forks.read().unwrap().get(new_root),
++            ) {
++                transaction_status_sender.send_transaction_status_rooted_message(&bank);
++            }
++            commitment::update_commitment_cache(
++                my_pubkey,
++                CommitmentType::Rooted,
++                new_root,
++                &context.votor_commitment_sender,
++            );
++            return;
++        }
+         root_utils::check_and_handle_new_root(
+             new_root,
+             new_root,
+@@ -5390,6 +5466,105 @@ impl ReplayStage {
+         );
      }
  
-+    /// sol-drivechain: moves the root to the BMM anchor, and stops the process
-+    /// when a branch that splits behind the root holds more checkpoints.
-+    #[allow(clippy::too_many_arguments)]
++    /// sol-drivechain: moves the bank forks root to the BMM anchor when Votor
++    /// finalized it, and stops the process when a branch that splits behind
++    /// the root holds more checkpoints.
 +    fn handle_bmm_root(
 +        bmm: &mut BmmForkChoice,
-+        tower: &mut Tower,
++        conflict: &mut Option<Slot>,
++        context: &ProcessBankForksContext,
 +        my_pubkey: &Pubkey,
-+        vote_account: &Pubkey,
-+        bank_forks: &RwLock<BankForks>,
 +        progress: &mut ProgressMap,
-+        blockstore: &Blockstore,
-+        leader_schedule_cache: &Arc<LeaderScheduleCache>,
-+        snapshot_controller: Option<&SnapshotController>,
-+        rpc_subscriptions: Option<&RpcSubscriptions>,
-+        block_commitment_cache: &Arc<RwLock<BlockCommitmentCache>>,
-+        bank_notification_sender: &Option<BankNotificationSenderConfig>,
-+        transaction_status_sender: Option<&TransactionStatusSender>,
-+        has_new_vote_been_rooted: &mut bool,
-+        tracked_vote_transactions: &mut Vec<TrackedVoteTransaction>,
-+        drop_bank_sender: &Sender<Vec<BankWithScheduler>>,
-+        tbft_structs: &mut TowerBFTStructures,
-+    ) -> Option<Slot> {
-+        let root = bank_forks.read().unwrap().root();
-+        bmm_fork_choice::prune_answers(blockstore.lowest_slot());
++    ) {
++        let (root, frozen_banks) = {
++            let bank_forks = context.bank_forks.read().unwrap();
++            let root = bank_forks.root();
++            let mut frozen_banks: Vec<Arc<Bank>> = bank_forks
++                .frozen_banks()
++                .filter(|(slot, _)| *slot >= root)
++                .map(|(_, bank)| bank)
++                .collect();
++            frozen_banks.sort_by_key(|bank| bank.slot());
++            (root, frozen_banks)
++        };
++        bmm_fork_choice::prune_answers(context.blockstore.lowest_slot());
++        sol_drivechain_bmm::view().prune_held(root);
++        if let Err(error) = bmm.update(root, &frozen_banks) {
++            panic!("cannot write the BMM fork choice state: {error}");
++        }
 +        match bmm.take_restart(root) {
 +            Ok(None) => (),
 +            Ok(Some(restart)) => {
@@ -1190,255 +884,84 @@ index 926c5a8..36c5f93 100644
 +            }
 +            Err(error) => panic!("cannot make the BMM restart request: {error}"),
 +        }
++        let Some(new_root) = bmm.pending_root(root) else {
++            return;
++        };
++        let votor_root = sol_drivechain_bmm::fork_choice::votor_root().max(root);
++        let finality = bmm_fork_choice::votor_finality(
++            &context.bank_forks.read().unwrap(),
++            votor_root,
++            new_root,
++        );
++        match finality {
++            VotorFinality::Final => (),
++            VotorFinality::NotYet => return,
++            VotorFinality::Conflict => {
++                if *conflict != Some(new_root) {
++                    error!(
++                        "BMM checkpoints select slot {new_root}, but Votor finalized slot \
++                         {votor_root} on another branch. The root stays at {root}. Restart this \
++                         validator from a snapshot at or below slot {root}."
++                    );
++                    *conflict = Some(new_root);
++                }
++                return;
++            }
++        }
 +        let new_root = match bmm.take_new_root(root) {
 +            Ok(Some(new_root)) => new_root,
-+            Ok(None) => return None,
++            Ok(None) => return,
 +            Err(error) => panic!("cannot write the BMM anchors: {error}"),
 +        };
-+        info!("BMM fork choice moves the root from {root} to anchor {new_root}");
-+        let highest_super_majority_root = Some(
-+            block_commitment_cache
-+                .read()
-+                .unwrap()
-+                .highest_super_majority_root(),
-+        );
-+        let parent_slot = bank_forks
++        info!("BMM moves the root from {root} to anchor {new_root}");
++        let parent_slot = context
++            .bank_forks
 +            .read()
 +            .unwrap()
 +            .get(new_root)
 +            .map(|bank| bank.parent_slot())
 +            .unwrap_or(root);
-+        Self::check_and_handle_new_root(
-+            my_pubkey,
++        root_utils::check_and_handle_new_root(
 +            parent_slot,
 +            new_root,
-+            bank_forks,
-+            progress,
-+            blockstore,
-+            leader_schedule_cache,
-+            snapshot_controller,
-+            rpc_subscriptions,
-+            highest_super_majority_root,
-+            bank_notification_sender,
-+            transaction_status_sender,
-+            has_new_vote_been_rooted,
-+            tracked_vote_transactions,
-+            drop_bank_sender,
-+            tbft_structs,
++            context.snapshot_controller.as_deref(),
++            Some(new_root),
++            &context.bank_notification_sender,
++            context.transaction_status_sender.as_ref(),
++            &context.drop_bank_sender,
++            &context.blockstore,
++            &context.leader_schedule_cache,
++            &context.bank_forks,
++            context.rpc_subscriptions.as_deref(),
++            my_pubkey,
++            |bank_forks| progress.handle_new_root(bank_forks),
 +        );
-+        let heaviest = bank_forks.read().unwrap().get(
-+            tbft_structs
-+                .heaviest_subtree_fork_choice
-+                .best_overall_slot()
-+                .0,
++        commitment::update_commitment_cache(
++            my_pubkey,
++            CommitmentType::Rooted,
++            votor_root,
++            &context.votor_commitment_sender,
 +        );
-+        heaviest.and_then(|heaviest| {
-+            bmm_fork_choice::fit_tower(tower, my_pubkey, vote_account, new_root, &heaviest)
-+        })
 +    }
 +
-     #[allow(clippy::too_many_arguments)]
-     /// A wrapper around `root_utils::check_and_handle_new_root` which:
-     /// - calls into `root_utils::set_bank_forks_root`
-diff --git a/core/src/replay_stage/tests.rs b/core/src/replay_stage/tests.rs
-index f9535c6..ca27710 100644
---- a/core/src/replay_stage/tests.rs
-+++ b/core/src/replay_stage/tests.rs
-@@ -3407,7 +3407,7 @@ fn test_purge_unconfirmed_duplicate_slots_and_reattach() {
- }
+     /// Process a bank forks command
+     fn process_bank_forks_command(
+         command: BankForksCommand,
+@@ -5526,6 +5701,9 @@ impl ReplayStage {
+                     trace!("child already active or frozen {child_slot}");
+                     continue;
+                 }
++                if sol_drivechain_bmm::view().is_held(child_slot) {
++                    continue;
++                }
  
- #[test]
--fn test_update_parent_restart() {
-+fn test_update_parent_restarts_no_slot() {
-     let ReplayBlockstoreComponents {
-         blockstore,
-         vote_simulator,
-@@ -3456,10 +3456,14 @@ fn test_update_parent_restart() {
-         tx.send(UpdateParentSignal { slot }).unwrap();
-     }
+                 debug_assert!(!progress.contains_key(&child_slot));
  
--    let cleared_bank_id = bank_forks.read().unwrap().get(4).unwrap().bank_id();
-+    let kept_bank_id = bank_forks.read().unwrap().get(4).unwrap().bank_id();
-     let (replay_vote_sender, replay_vote_receiver) = bounded(1024);
-     let (entry_notification_sender, entry_notification_receiver) = bounded(1);
--    let (transaction_status_sender, purge_response_thread) = transaction_history_purge_responder();
-+    let (purge_sender, purge_receiver) = bounded(1);
-+    let transaction_status_sender = TransactionStatusSender {
-+        sender: purge_sender,
-+        dependency_tracker: None,
-+    };
-     let mut async_verification_freelist = Vec::new();
-     handle_update_parent_interrupts(
-         &Pubkey::new_unique(),
-@@ -3475,36 +3479,21 @@ fn test_update_parent_restart() {
-     )
-     .unwrap();
- 
--    assert_eq!(
--        purge_response_thread.join().unwrap(),
--        (4, TransactionHistoryPurgeSource::UpdateParentSignal)
--    );
--
--    assert!(progress.get(&4).is_none()); // cleared: 5 < 32
--    assert!(progress.get(&8).is_some()); // skipped: 40 > 32
--    assert!(progress.get(&12).is_some()); // skipped: 32 == 32 without a replay failure
--    assert!(progress.get(&16).is_some()); // skipped: boundary failure was recorded for 64
--    assert_eq!(
--        replay_vote_receiver.try_recv(),
--        Ok(ReplayVoteMessage::InvalidBank {
--            replay_bank_id: cleared_bank_id,
--            replay_slot: 4,
--        })
-+    // sol-drivechain: alpenglow_fast_leader_handover is never active.
-+    assert!(purge_receiver.try_recv().is_err());
-+    assert!(progress.get(&4).is_some());
-+    assert!(progress.get(&8).is_some());
-+    assert!(progress.get(&12).is_some());
-+    assert!(progress.get(&16).is_some());
-+    assert!(
-+        bank_forks
-+            .read()
-+            .unwrap()
-+            .get(4)
-+            .is_some_and(|bank| bank.bank_id() == kept_bank_id)
-     );
-     assert!(replay_vote_receiver.try_recv().is_err());
--    let EntryNotification::UpdateParent(update_parent) =
--        entry_notification_receiver.try_recv().unwrap()
--    else {
--        panic!("expected UpdateParent entry notification");
--    };
--    let slot_meta = blockstore.meta(4).unwrap().unwrap();
--    assert_eq!(update_parent.slot, 4);
--    assert_eq!(update_parent.cleared_bank_id, cleared_bank_id);
--    assert_eq!(update_parent.parent_slot, slot_meta.parent_slot.unwrap());
--    assert_eq!(
--        update_parent.parent_block_id.to_hash(),
--        slot_meta.parent_block_id
--    );
-+    assert!(entry_notification_receiver.try_recv().is_err());
- }
- 
- #[test_case(false; "transaction_status_connected")]
-@@ -3753,7 +3742,7 @@ fn test_update_parent_keeps_hard() {
- }
- 
- #[test]
--fn test_pre_update_soft_dead() {
-+fn test_pre_update_failure_hard_dead() {
-     let ReplayBlockstoreComponents {
-         blockstore,
-         vote_simulator,
-@@ -3797,10 +3786,11 @@ fn test_pre_update_soft_dead() {
-         &mut dead_slot_context,
-     );
- 
--    assert!(!blockstore.is_dead(slot));
-+    // sol-drivechain: alpenglow_fast_leader_handover is never active.
-+    assert!(blockstore.is_dead(slot));
-     assert!(matches!(
-         progress.get(&slot).unwrap().dead_reason,
--        Some(DeadSlotReason::ReplayFailureBeforeUpdateParent)
-+        Some(DeadSlotReason::Hard)
-     ));
-     assert_eq!(
-         replay_vote_receiver.try_recv(),
-@@ -3863,8 +3853,9 @@ fn test_after_update_hard_dead() {
-     ));
- }
- 
--#[test_case(31, false; "before_update_parent_restarts")]
--#[test_case(32, false; "at_update_parent_restarts")]
-+// sol-drivechain: alpenglow_fast_leader_handover is never active.
-+#[test_case(31, true; "before_update_parent_is_hard_dead")]
-+#[test_case(32, true; "at_update_parent_is_hard_dead")]
- #[test_case(33, true; "after_update_parent_is_hard_dead")]
- fn test_spurious_update_parent_boundary(replayed_shreds: u64, should_be_hard: bool) {
-     let ReplayBlockstoreComponents {
-@@ -3969,7 +3960,7 @@ fn test_spurious_update_parent_boundary(replayed_shreds: u64, should_be_hard: bo
- }
- 
- #[test]
--fn test_before_update_soft_dead() {
-+fn test_before_update_failure_hard_dead() {
-     let ReplayBlockstoreComponents {
-         blockstore,
-         vote_simulator,
-@@ -4026,15 +4017,16 @@ fn test_before_update_soft_dead() {
-         &mut dead_slot_context,
-     );
- 
--    assert!(!blockstore.is_dead(slot));
-+    // sol-drivechain: alpenglow_fast_leader_handover is never active.
-+    assert!(blockstore.is_dead(slot));
-     assert!(matches!(
-         progress.get(&slot).unwrap().dead_reason,
--        Some(DeadSlotReason::ReplayFailureBeforeUpdateParent)
-+        Some(DeadSlotReason::Hard)
-     ));
- }
- 
- #[test]
--fn test_soft_dead_restarts() {
-+fn test_soft_dead_does_not_restart() {
-     let ReplayBlockstoreComponents {
-         blockstore,
-         vote_simulator,
-@@ -4059,7 +4051,11 @@ fn test_soft_dead_restarts() {
-     progress.insert(slot, p);
- 
-     let (replay_vote_sender, _replay_vote_receiver) = bounded(1024);
--    let (transaction_status_sender, purge_response_thread) = transaction_history_purge_responder();
-+    let (purge_sender, purge_receiver) = bounded(1);
-+    let transaction_status_sender = TransactionStatusSender {
-+        sender: purge_sender,
-+        dependency_tracker: None,
-+    };
-     let mut async_verification_freelist = Vec::new();
-     process_soft_dead_slots(
-         &Pubkey::new_unique(),
-@@ -4076,13 +4072,11 @@ fn test_soft_dead_restarts() {
-     )
-     .unwrap();
- 
--    assert_eq!(
--        purge_response_thread.join().unwrap(),
--        (slot, TransactionHistoryPurgeSource::SoftDeadSlot)
--    );
-+    // sol-drivechain: alpenglow_fast_leader_handover is never active.
-+    assert!(purge_receiver.try_recv().is_err());
-     assert!(!blockstore.is_dead(slot));
--    assert!(progress.get(&slot).is_none());
--    assert!(bank_forks.read().unwrap().get(slot).is_none());
-+    assert!(progress.get(&slot).is_some());
-+    assert!(bank_forks.read().unwrap().get(slot).is_some());
- }
- 
- #[test]
 diff --git a/core/src/validator.rs b/core/src/validator.rs
-index 9070e7e..f66867c 100644
+index 9070e7e..0b98d34 100644
 --- a/core/src/validator.rs
 +++ b/core/src/validator.rs
-@@ -2245,6 +2245,18 @@ fn post_process_restored_tower(
- 
-     let restored_tower = restored_tower.and_then(|tower| {
-         let root_bank = bank_forks.root_bank();
-+        // sol-drivechain: the tower root runs ahead of a BMM root, and such a
-+        // tower would stop the votes until its last vote.
-+        if sol_drivechain_bmm::fork_choice::enabled() && tower.root() > root_bank.slot() {
-+            should_require_tower = false;
-+            // Gossip still holds the old votes, and a vote at or below them panics.
-+            if let Some(last) = tower.last_voted_slot() {
-+                sol_drivechain_bmm::fork_choice::raise_vote_floor(last);
-+            }
-+            return Err(crate::consensus::TowerError::FatallyInconsistent(
-+                "the tower root is above the BMM root",
-+            ));
-+        }
-         let slot_history = root_bank
-             .get_slot_history()
-             .expect("slot history must exist");
-@@ -2537,6 +2549,15 @@ fn load_blockstore(
+@@ -2537,6 +2537,15 @@ fn load_blockstore(
      // following boot sequence (esp BankForks) could set root. so stash the original value
      // of blockstore root away here as soon as possible.
      let original_blockstore_root = blockstore.max_root();
@@ -1454,89 +977,6 @@ index 9070e7e..f66867c 100644
      process_options.halt_at_slot = blockstore.highest_slot().unwrap_or(None);
  
      let enable_rpc_transaction_history =
-@@ -2730,7 +2751,10 @@ impl<'a> ProcessBlockStore<'a> {
-         // Load and post process tower
-         let tower = {
-             let restored_tower = Tower::restore(self.config.tower_storage.as_ref(), self.id);
--            if let Ok(tower) = &restored_tower {
-+            // sol-drivechain: BMM moves the root, so the tower root must not.
-+            if let Ok(tower) = &restored_tower
-+                && !sol_drivechain_bmm::fork_choice::enabled()
-+            {
-                 // reconciliation attempt 1 of 2 with tower
-                 reconcile_blockstore_roots_with_external_source(
-                     ExternalRootSource::Tower(tower.root()),
-diff --git a/fee/Cargo.toml b/fee/Cargo.toml
-index 70bf171..9b0b976 100644
---- a/fee/Cargo.toml
-+++ b/fee/Cargo.toml
-@@ -22,5 +22,11 @@ agave-unstable-api = []
- solana-fee-structure = { workspace = true }
- solana-svm-transaction = { workspace = true }
- 
-+[dev-dependencies]
-+solana-instruction = { workspace = true }
-+solana-message = { workspace = true }
-+solana-pubkey = { workspace = true }
-+solana-sdk-ids = { workspace = true }
-+
- [lints]
- workspace = true
-diff --git a/fee/src/lib.rs b/fee/src/lib.rs
-index a1b9637..0446cd3 100644
---- a/fee/src/lib.rs
-+++ b/fee/src/lib.rs
-@@ -75,7 +75,49 @@ impl<Tx: SVMStaticMessage> From<&Tx> for SignatureCounts {
- 
- #[cfg(test)]
- mod tests {
--    use super::*;
-+    use {
-+        super::*,
-+        solana_instruction::{AccountMeta, Instruction},
-+        solana_message::{Message, SanitizedMessage},
-+        solana_pubkey::Pubkey,
-+        std::collections::HashSet,
-+    };
-+
-+    fn message(instructions: &[Instruction], extra_signers: u8) -> SanitizedMessage {
-+        let payer = Pubkey::new_from_array([1; 32]);
-+        let mut instructions = instructions.to_vec();
-+        if let Some(first) = instructions.first_mut() {
-+            for signer in 0..extra_signers {
-+                let key = Pubkey::new_from_array([signer.saturating_add(2); 32]);
-+                first.accounts.push(AccountMeta::new_readonly(key, true));
-+            }
-+        }
-+        SanitizedMessage::try_from_legacy_message(
-+            Message::new(&instructions, Some(&payer)),
-+            &HashSet::new(),
-+        )
-+        .unwrap()
-+    }
-+
-+    fn call(program_id: Pubkey) -> Instruction {
-+        Instruction::new_with_bytes(program_id, &[1], vec![])
-+    }
-+
-+    fn signature_fee(message: &SanitizedMessage) -> u64 {
-+        calculate_fee_details(message, 5_000, 0, FeeFeatures {}).transaction_fee()
-+    }
-+
-+    #[test]
-+    fn a_simple_vote_pays_the_signature_fee() {
-+        let vote = message(&[call(solana_sdk_ids::vote::ID)], 1);
-+        assert_eq!(signature_fee(&vote), 10_000);
-+    }
-+
-+    #[test]
-+    fn a_transfer_pays_the_signature_fee() {
-+        let transfer = message(&[call(solana_sdk_ids::system_program::ID)], 0);
-+        assert_eq!(signature_fee(&transfer), 5_000);
-+    }
- 
-     #[test]
-     fn test_calculate_signature_fee() {
 diff --git a/genesis/Cargo.toml b/genesis/Cargo.toml
 index 846ca1f..e391f1b 100644
 --- a/genesis/Cargo.toml
@@ -1550,7 +990,7 @@ index 846ca1f..e391f1b 100644
  solana-bls-signatures = { workspace = true }
  solana-clap-utils = { workspace = true }
 diff --git a/genesis/src/main.rs b/genesis/src/main.rs
-index 3e5d612..6748126 100644
+index 3e5d612..0473850 100644
 --- a/genesis/src/main.rs
 +++ b/genesis/src/main.rs
 @@ -66,6 +66,7 @@ use {
@@ -1593,18 +1033,7 @@ index 3e5d612..6748126 100644
  #[allow(deprecated)]
  #[allow(clippy::cognitive_complexity)]
  fn main() -> Result<(), Box<dyn error::Error>> {
-@@ -391,7 +406,9 @@ fn main() -> Result<(), Box<dyn error::Error>> {
-                 .value_name("BLS_PUBKEY")
-                 .multiple(true)
-                 .takes_value(true)
--                .required(true)
-+                // sol-drivechain: only Alpenglow reads the BLS key, and
-+                // Alpenglow is never active.
-+                .required(false)
-                 .help("The bootstrap validator's bls pubkey"),
-         )
-         .arg(
-@@ -668,6 +685,38 @@ fn main() -> Result<(), Box<dyn error::Error>> {
+@@ -668,6 +683,30 @@ fn main() -> Result<(), Box<dyn error::Error>> {
                       testnet, devnet, localhost]. Used for cloning feature sets",
                  ),
          )
@@ -1632,18 +1061,10 @@ index 3e5d612..6748126 100644
 +                .default_value("2")
 +                .help("The eCash blocks on top of a BMM checkpoint before its block is a root."),
 +        )
-+        .arg(
-+            Arg::with_name("bmm_fallback_blocks")
-+                .long("bmm-fallback-blocks")
-+                .value_name("L")
-+                .takes_value(true)
-+                .default_value("6")
-+                .help("The eCash blocks without a BMM checkpoint before the stake votes root."),
-+        )
          .get_matches();
  
      let ledger_path = PathBuf::from(matches.value_of("ledger_path").unwrap());
-@@ -811,6 +860,17 @@ fn main() -> Result<(), Box<dyn error::Error>> {
+@@ -811,6 +850,16 @@ fn main() -> Result<(), Box<dyn error::Error>> {
      let commission = value_t_or_exit!(matches, "vote_commission_percentage", u8);
      let rent = genesis_config.rent.clone();
  
@@ -1651,7 +1072,6 @@ index 3e5d612..6748126 100644
 +        sidechain_slot: value_t_or_exit!(matches, "bmm_sidechain_slot", u8),
 +        confirmations: value_t_or_exit!(matches, "bmm_confirmations", u64),
 +        root_depth: value_t_or_exit!(matches, "bmm_root_depth", u64),
-+        fallback_blocks: value_t_or_exit!(matches, "bmm_fallback_blocks", u64),
 +    };
 +    genesis_config.add_account(
 +        sol_drivechain_bmm::BMM_PARAMS_ID,
@@ -1661,22 +1081,7 @@ index 3e5d612..6748126 100644
      if let Some(creation_time) = unix_timestamp_from_rfc3339_datetime(&matches, "creation_time") {
          genesis_config.creation_time = creation_time;
      }
-@@ -830,11 +890,9 @@ fn main() -> Result<(), Box<dyn error::Error>> {
-     add_genesis_stake_config_account(&mut genesis_config);
-     add_genesis_epoch_rewards_account(&mut genesis_config);
- 
--    if features_to_deactivate.contains(&agave_feature_set::alpenglow::id()) {
--        solana_runtime::genesis_utils::activate_all_features_tower(&mut genesis_config);
--    } else {
--        solana_runtime::genesis_utils::activate_all_features(&mut genesis_config);
--    }
-+    // sol-drivechain: BMM replaces Alpenglow, so the genesis is always a
-+    // tower genesis.
-+    solana_runtime::genesis_utils::activate_all_features_tower(&mut genesis_config);
- 
-     if !features_to_deactivate.is_empty() {
-         solana_runtime::genesis_utils::deactivate_features(
-@@ -997,6 +1055,27 @@ mod tests {
+@@ -997,6 +1046,26 @@ mod tests {
          test_case::test_case,
      };
  
@@ -1686,7 +1091,6 @@ index 3e5d612..6748126 100644
 +            sidechain_slot: 8,
 +            confirmations: 2,
 +            root_depth: 2,
-+            fallback_blocks: 8,
 +        };
 +        let rent = Rent::default();
 +        let account = bmm_params_account(&params, &rent);
@@ -1807,7 +1211,7 @@ index a566f5e..e9ec6c6 100644
  solana-account-decoder = { workspace = true }
  solana-accounts-db = { workspace = true }
 diff --git a/rpc/src/rpc.rs b/rpc/src/rpc.rs
-index b9a372c..dcd3ad0 100644
+index b9a372c..fd06db8 100644
 --- a/rpc/src/rpc.rs
 +++ b/rpc/src/rpc.rs
 @@ -184,6 +184,48 @@ fn rank_map_response(epoch: Epoch, stakes: &VersionedEpochStakes) -> Arc<RpcVatA
@@ -1821,8 +1225,8 @@ index b9a372c..dcd3ad0 100644
 +    bank_forks: &BankForks,
 +    slot: Slot,
 +) -> std::result::Result<Arc<Bank>, RpcCustomError> {
-+    // A bank below the root reads the accounts of the newer roots, which a
-+    // fallback rooted, so it cannot serve the finalized state.
++    // A bank below the root reads the accounts of the newer roots, so it
++    // cannot serve the finalized state.
 +    if slot < bank_forks.root() {
 +        return Err(RpcCustomError::BlockNotAvailable { slot });
 +    }
@@ -1873,7 +1277,7 @@ index b9a372c..dcd3ad0 100644
      }
  
 +    /// sol-drivechain: fails a read whose bank fell below the root while the
-+    /// read ran, because it then read the accounts of a fallback root.
++    /// read ran, because it then read the accounts of a newer root.
 +    #[allow(clippy::result_large_err)]
 +    fn verify_finalized(&self, bank: &Bank) -> std::result::Result<(), RpcCustomError> {
 +        bmm_verify_below_root(
@@ -1903,15 +1307,7 @@ index b9a372c..dcd3ad0 100644
      #[allow(deprecated)]
      fn bank(&self, commitment: Option<CommitmentConfig>) -> Arc<Bank> {
          debug!("RPC commitment_config: {commitment:?}");
-@@ -555,6 +625,7 @@ impl JsonRpcRequestProcessor {
-             health: Arc::new(RpcHealth::new(
-                 Arc::clone(&optimistically_confirmed_bank),
-                 Arc::default(),
-+                Some(Arc::clone(&blockstore)),
-                 0,
-                 exit,
-             )),
-@@ -599,6 +670,7 @@ impl JsonRpcRequestProcessor {
+@@ -599,6 +669,7 @@ impl JsonRpcRequestProcessor {
              })
              .await
              .expect("rpc: get_encoded_account panicked")?;
@@ -1919,7 +1315,7 @@ index b9a372c..dcd3ad0 100644
          Ok(new_response(&bank, response))
      }
  
-@@ -631,6 +703,7 @@ impl JsonRpcRequestProcessor {
+@@ -631,6 +702,7 @@ impl JsonRpcRequestProcessor {
                      .expect("rpc: get_encoded_account panicked")?,
              );
          }
@@ -1927,7 +1323,7 @@ index b9a372c..dcd3ad0 100644
          Ok(new_response(&bank, accounts))
      }
  
-@@ -638,9 +711,10 @@ impl JsonRpcRequestProcessor {
+@@ -638,9 +710,10 @@ impl JsonRpcRequestProcessor {
          &self,
          data_len: usize,
          commitment: Option<CommitmentConfig>,
@@ -1941,7 +1337,7 @@ index b9a372c..dcd3ad0 100644
      }
  
      pub async fn get_program_accounts(
-@@ -707,6 +781,7 @@ impl JsonRpcRequestProcessor {
+@@ -707,6 +780,7 @@ impl JsonRpcRequestProcessor {
                  })
                  .collect::<Result<Vec<_>>>()?
          };
@@ -1949,7 +1345,7 @@ index b9a372c..dcd3ad0 100644
          Ok(match with_context {
              true => OptionalContext::Context(new_response(&bank, accounts)),
              false => OptionalContext::NoContext(accounts),
-@@ -967,8 +1042,8 @@ impl JsonRpcRequestProcessor {
+@@ -967,8 +1041,8 @@ impl JsonRpcRequestProcessor {
      pub fn get_inflation_governor(
          &self,
          commitment: Option<CommitmentConfig>,
@@ -1960,7 +1356,7 @@ index b9a372c..dcd3ad0 100644
      }
  
      pub fn get_inflation_rate(&self) -> RpcInflationRate {
-@@ -1070,7 +1145,9 @@ impl JsonRpcRequestProcessor {
+@@ -1070,7 +1144,9 @@ impl JsonRpcRequestProcessor {
          config: RpcContextConfig,
      ) -> Result<RpcResponse<u64>> {
          let bank = self.get_bank_with_config(config)?;
@@ -1971,7 +1367,7 @@ index b9a372c..dcd3ad0 100644
      }
  
      pub fn confirm_transaction(
-@@ -1078,7 +1155,7 @@ impl JsonRpcRequestProcessor {
+@@ -1078,7 +1154,7 @@ impl JsonRpcRequestProcessor {
          signature: &Signature,
          commitment: Option<CommitmentConfig>,
      ) -> Result<RpcResponse<bool>> {
@@ -1980,12 +1376,11 @@ index b9a372c..dcd3ad0 100644
          let status = bank.get_signature_status(signature);
          match status {
              Some(status) => Ok(new_response(&bank, status.is_ok())),
-@@ -1097,6 +1174,16 @@ impl JsonRpcRequestProcessor {
+@@ -1097,6 +1173,15 @@ impl JsonRpcRequestProcessor {
      }
  
      fn get_slot(&self, config: RpcContextConfig) -> Result<Slot> {
-+        // sol-drivechain: the finalized slot needs no account state, so it
-+        // stays readable in a fallback.
++        // sol-drivechain: the finalized slot is the BMM root.
 +        if config.commitment.unwrap_or_default().commitment == CommitmentLevel::Finalized
 +            && sol_drivechain_bmm::fork_choice::enabled()
 +        {
@@ -1997,7 +1392,7 @@ index b9a372c..dcd3ad0 100644
          let bank = self.get_bank_with_config(config)?;
          Ok(bank.slot())
      }
-@@ -1125,7 +1212,7 @@ impl JsonRpcRequestProcessor {
+@@ -1125,7 +1210,7 @@ impl JsonRpcRequestProcessor {
          start_slot: Slot,
          limit: usize,
      ) -> Result<Vec<Pubkey>> {
@@ -2006,7 +1401,7 @@ index b9a372c..dcd3ad0 100644
  
          let (mut epoch, mut slot_index) =
              bank.epoch_schedule().get_epoch_and_slot_index(start_slot);
-@@ -1197,7 +1284,7 @@ impl JsonRpcRequestProcessor {
+@@ -1197,7 +1282,7 @@ impl JsonRpcRequestProcessor {
          config: Option<RpcLargestAccountsConfig>,
      ) -> RpcCustomResult<RpcResponse<Vec<RpcAccountBalance>>> {
          let config = config.unwrap_or_default();
@@ -2015,7 +1410,7 @@ index b9a372c..dcd3ad0 100644
  
          if let Some((slot, accounts)) = self.get_cached_largest_accounts(&config.filter) {
              Ok(RpcResponse {
-@@ -1241,6 +1328,7 @@ impl JsonRpcRequestProcessor {
+@@ -1241,6 +1326,7 @@ impl JsonRpcRequestProcessor {
                  })
                  .collect::<Vec<RpcAccountBalance>>();
  
@@ -2023,7 +1418,7 @@ index b9a372c..dcd3ad0 100644
              self.set_cached_largest_accounts(&config.filter, bank.slot(), &accounts);
              Ok(new_response(&bank, accounts))
          }
-@@ -1252,7 +1340,7 @@ impl JsonRpcRequestProcessor {
+@@ -1252,7 +1338,7 @@ impl JsonRpcRequestProcessor {
          config: Option<RpcSupplyConfig>,
      ) -> RpcCustomResult<RpcResponse<RpcSupply>> {
          let config = config.unwrap_or_default();
@@ -2032,7 +1427,7 @@ index b9a372c..dcd3ad0 100644
          let non_circulating_supply =
              self.calculate_non_circulating_supply(&bank)
                  .await
-@@ -1270,6 +1358,7 @@ impl JsonRpcRequestProcessor {
+@@ -1270,6 +1356,7 @@ impl JsonRpcRequestProcessor {
                  .collect()
          };
  
@@ -2040,7 +1435,7 @@ index b9a372c..dcd3ad0 100644
          Ok(new_response(
              &bank,
              RpcSupply {
-@@ -1293,7 +1382,7 @@ impl JsonRpcRequestProcessor {
+@@ -1293,7 +1380,7 @@ impl JsonRpcRequestProcessor {
              None
          };
  
@@ -2049,7 +1444,7 @@ index b9a372c..dcd3ad0 100644
          let vote_accounts = bank.vote_accounts();
          let epoch_vote_accounts = bank
              .epoch_vote_accounts(bank.get_epoch_and_slot_index(bank.slot()).0)
-@@ -1796,7 +1885,7 @@ impl JsonRpcRequestProcessor {
+@@ -1796,7 +1883,7 @@ impl JsonRpcRequestProcessor {
          signature: Signature,
          commitment: Option<CommitmentConfig>,
      ) -> Result<Option<RpcSignatureConfirmation>> {
@@ -2058,7 +1453,7 @@ index b9a372c..dcd3ad0 100644
          Ok(self
              .get_transaction_status(signature, &bank)
              .map(|transaction_status| {
-@@ -1815,7 +1904,7 @@ impl JsonRpcRequestProcessor {
+@@ -1815,7 +1902,7 @@ impl JsonRpcRequestProcessor {
          signature: Signature,
          commitment: Option<CommitmentConfig>,
      ) -> Result<Option<transaction::Result<()>>> {
@@ -2067,7 +1462,7 @@ index b9a372c..dcd3ad0 100644
          Ok(bank
              .get_signature_status_slot(&signature)
              .map(|(_, status)| status))
-@@ -2279,7 +2368,7 @@ impl JsonRpcRequestProcessor {
+@@ -2279,7 +2366,7 @@ impl JsonRpcRequestProcessor {
          pubkey: &Pubkey,
          commitment: Option<CommitmentConfig>,
      ) -> Result<RpcResponse<UiTokenAmount>> {
@@ -2076,7 +1471,7 @@ index b9a372c..dcd3ad0 100644
          let account = bank.get_account(pubkey).ok_or_else(|| {
              Error::invalid_params("Invalid param: could not find account".to_string())
          })?;
-@@ -2295,6 +2384,7 @@ impl JsonRpcRequestProcessor {
+@@ -2295,6 +2382,7 @@ impl JsonRpcRequestProcessor {
              .expect("Token account mint should be convertible to Pubkey");
          let (_, data) = get_mint_owner_and_additional_data(&bank, mint)?;
          let balance = token_amount_to_ui_amount_v3(token_account.base.amount, &data);
@@ -2084,7 +1479,7 @@ index b9a372c..dcd3ad0 100644
          Ok(new_response(&bank, balance))
      }
  
-@@ -2303,7 +2393,7 @@ impl JsonRpcRequestProcessor {
+@@ -2303,7 +2391,7 @@ impl JsonRpcRequestProcessor {
          mint: &Pubkey,
          commitment: Option<CommitmentConfig>,
      ) -> Result<RpcResponse<UiTokenAmount>> {
@@ -2093,7 +1488,7 @@ index b9a372c..dcd3ad0 100644
          let mint_account = bank.get_account(mint).ok_or_else(|| {
              Error::invalid_params("Invalid param: could not find account".to_string())
          })?;
-@@ -2334,6 +2424,7 @@ impl JsonRpcRequestProcessor {
+@@ -2334,6 +2422,7 @@ impl JsonRpcRequestProcessor {
                  scaled_ui_amount_config,
              },
          );
@@ -2101,7 +1496,7 @@ index b9a372c..dcd3ad0 100644
          Ok(new_response(&bank, supply))
      }
  
-@@ -2342,7 +2433,7 @@ impl JsonRpcRequestProcessor {
+@@ -2342,7 +2431,7 @@ impl JsonRpcRequestProcessor {
          mint: Pubkey,
          commitment: Option<CommitmentConfig>,
      ) -> Result<RpcResponse<Vec<RpcTokenAccountBalance>>> {
@@ -2110,7 +1505,7 @@ index b9a372c..dcd3ad0 100644
          let (mint_owner, data) = get_mint_owner_and_additional_data(&bank, &mint)?;
          if !is_known_spl_token_id(&mint_owner) {
              return Err(Error::invalid_params(
-@@ -2391,6 +2482,7 @@ impl JsonRpcRequestProcessor {
+@@ -2391,6 +2480,7 @@ impl JsonRpcRequestProcessor {
              })
              .collect::<Result<Vec<_>>>()?;
  
@@ -2118,7 +1513,7 @@ index b9a372c..dcd3ad0 100644
          Ok(new_response(&bank, token_balances))
      }
  
-@@ -2445,6 +2537,7 @@ impl JsonRpcRequestProcessor {
+@@ -2445,6 +2535,7 @@ impl JsonRpcRequestProcessor {
                  })
                  .collect::<Result<Vec<_>>>()?
          };
@@ -2126,7 +1521,7 @@ index b9a372c..dcd3ad0 100644
          Ok(new_response(&bank, accounts))
      }
  
-@@ -2511,6 +2604,7 @@ impl JsonRpcRequestProcessor {
+@@ -2511,6 +2602,7 @@ impl JsonRpcRequestProcessor {
                  })
                  .collect::<Result<Vec<_>>>()?
          };
@@ -2134,7 +1529,7 @@ index b9a372c..dcd3ad0 100644
          Ok(new_response(&bank, accounts))
      }
  
-@@ -3127,10 +3221,85 @@ pub mod rpc_minimal {
+@@ -3127,10 +3219,85 @@ pub mod rpc_minimal {
              options: Option<RpcLeaderScheduleConfigWrapper>,
              config: Option<RpcLeaderScheduleConfig>,
          ) -> Result<Option<RpcLeaderSchedule>>;
@@ -2220,7 +1615,7 @@ index b9a372c..dcd3ad0 100644
          type Metadata = JsonRpcRequestProcessor;
  
          fn get_account_info(
-@@ -3316,7 +3485,7 @@ pub mod rpc_minimal {
+@@ -3316,7 +3483,7 @@ pub mod rpc_minimal {
                  .transpose()?;
              let key_by_vote_account = config.key_by_vote_account.unwrap_or_default();
  
@@ -2229,7 +1624,7 @@ index b9a372c..dcd3ad0 100644
              let slot = slot.unwrap_or_else(|| bank.slot());
              let epoch = bank.epoch_schedule().get_epoch(slot);
  
-@@ -3436,7 +3605,7 @@ pub mod rpc_bank {
+@@ -3436,7 +3603,7 @@ pub mod rpc_bank {
              if data_len as u64 > solana_system_interface::MAX_PERMITTED_DATA_LENGTH {
                  return Err(Error::invalid_request());
              }
@@ -2238,7 +1633,7 @@ index b9a372c..dcd3ad0 100644
          }
  
          fn get_inflation_governor(
-@@ -3445,7 +3614,7 @@ pub mod rpc_bank {
+@@ -3445,7 +3612,7 @@ pub mod rpc_bank {
              commitment: Option<CommitmentConfig>,
          ) -> Result<RpcInflationGovernor> {
              debug!("get_inflation_governor rpc request received");
@@ -2247,7 +1642,7 @@ index b9a372c..dcd3ad0 100644
          }
  
          fn get_inflation_rate(&self, meta: Self::Metadata) -> Result<RpcInflationRate> {
-@@ -3525,7 +3694,7 @@ pub mod rpc_bank {
+@@ -3525,7 +3692,7 @@ pub mod rpc_bank {
                  None
              };
  
@@ -2256,7 +1651,7 @@ index b9a372c..dcd3ad0 100644
              let (first_slot, last_slot) = match config.range {
                  None => (
                      bank.epoch_schedule().get_first_slot_in_epoch(bank.epoch()),
-@@ -4147,7 +4316,7 @@ pub mod rpc_full {
+@@ -4147,7 +4314,7 @@ pub mod rpc_full {
              let pubkey = verify_pubkey(&pubkey_str)?;
  
              let config = config.unwrap_or_default();
@@ -2265,7 +1660,7 @@ index b9a372c..dcd3ad0 100644
  
              let blockhash = if let Some(blockhash) = config.recent_blockhash {
                  verify_hash(&blockhash)?
-@@ -5544,6 +5713,61 @@ pub mod tests {
+@@ -5544,6 +5711,61 @@ pub mod tests {
          }
      }
  
@@ -2308,7 +1703,7 @@ index b9a372c..dcd3ad0 100644
 +    }
 +
 +    #[test]
-+    fn test_bmm_finalized_bank_fails_below_a_fallback_root() {
++    fn test_bmm_finalized_bank_fails_below_the_root() {
 +        let genesis = create_genesis_config(100);
 +        let bank = Bank::new_for_tests(&genesis.genesis_config);
 +        let bank_forks = BankForks::new_rw_arc(bank);
@@ -2327,267 +1722,6 @@ index b9a372c..dcd3ad0 100644
      #[test]
      fn test_rpc_request_processor_new() {
          let bob_pubkey = solana_pubkey::new_rand();
-diff --git a/rpc/src/rpc_health.rs b/rpc/src/rpc_health.rs
-index 7e34f62..5a81ed7 100644
---- a/rpc/src/rpc_health.rs
-+++ b/rpc/src/rpc_health.rs
-@@ -1,6 +1,7 @@
- use {
-     crate::optimistically_confirmed_bank_tracker::OptimisticallyConfirmedBank,
-     solana_clock::Slot,
-+    solana_ledger::blockstore::Blockstore,
-     solana_runtime::validated_block_finalization::ValidatedBlockFinalizationCert,
-     std::sync::{
-         Arc, RwLock,
-@@ -18,6 +19,7 @@ pub enum RpcHealthStatus {
- pub struct RpcHealth {
-     optimistically_confirmed_bank: Arc<RwLock<OptimisticallyConfirmedBank>>,
-     highest_finalized: Arc<RwLock<Option<ValidatedBlockFinalizationCert>>>,
-+    tower_blockstore: Option<Arc<Blockstore>>,
-     health_check_slot_distance: u64,
-     override_health_check: Arc<AtomicBool>,
-     #[cfg(test)]
-@@ -28,12 +30,14 @@ impl RpcHealth {
-     pub fn new(
-         optimistically_confirmed_bank: Arc<RwLock<OptimisticallyConfirmedBank>>,
-         highest_finalized: Arc<RwLock<Option<ValidatedBlockFinalizationCert>>>,
-+        tower_blockstore: Option<Arc<Blockstore>>,
-         health_check_slot_distance: u64,
-         override_health_check: Arc<AtomicBool>,
-     ) -> Self {
-         Self {
-             optimistically_confirmed_bank,
-             highest_finalized,
-+            tower_blockstore,
-             health_check_slot_distance,
-             override_health_check,
-             #[cfg(test)]
-@@ -49,6 +53,22 @@ impl RpcHealth {
-             .map(|cert| cert.block().slot)
-     }
- 
-+    fn latest_tower_optimistic_slot(&self) -> Result<Slot, RpcHealthStatus> {
-+        let Some(blockstore) = self.tower_blockstore.as_ref() else {
-+            warn!("health check: Votor has not observed a finalized slot");
-+            return Err(RpcHealthStatus::Unknown);
-+        };
-+        let mut optimistic_slot_infos = blockstore.get_latest_optimistic_slots(1).map_err(|err| {
-+            warn!("health check: blockstore error: {err}");
-+            RpcHealthStatus::Unknown
-+        })?;
-+        let Some((slot, _, _)) = optimistic_slot_infos.pop() else {
-+            warn!("health check: blockstore does not contain any optimistically confirmed slots");
-+            return Err(RpcHealthStatus::Unknown);
-+        };
-+        Ok(slot)
-+    }
-+
-     pub fn check(&self) -> RpcHealthStatus {
-         #[cfg(test)]
-         {
-@@ -70,9 +90,14 @@ impl RpcHealth {
- 
-         // Votor may observe a finalization certificate before this node has replayed and rooted
-         // the corresponding block.
--        let Some(cluster_latest_slot) = self.highest_finalized_slot() else {
--            warn!("health check: Votor has not observed a finalized slot");
--            return RpcHealthStatus::Unknown;
-+        // sol-drivechain: a tower chain has no Votor certificate, so the cluster tip is the latest
-+        // optimistically confirmed slot in the blockstore.
-+        let cluster_latest_slot = match self.highest_finalized_slot() {
-+            Some(slot) => slot,
-+            None => match self.latest_tower_optimistic_slot() {
-+                Ok(slot) => slot,
-+                Err(status) => return status,
-+            },
-         };
- 
-         if my_latest_optimistically_confirmed_slot
-@@ -98,6 +123,7 @@ impl RpcHealth {
-         Arc::new(Self::new(
-             optimistically_confirmed_bank,
-             Arc::default(),
-+            None,
-             42,
-             Arc::new(AtomicBool::new(false)),
-         ))
-@@ -118,7 +144,11 @@ pub mod tests {
-             consensus_message::Block,
-         },
-         solana_bls_signatures::{BLS_SIGNATURE_AFFINE_SIZE, Signature as BLSSignature},
--        solana_ledger::genesis_utils::{GenesisConfigInfo, create_genesis_config},
-+        solana_hash::Hash,
-+        solana_ledger::{
-+            genesis_utils::{GenesisConfigInfo, create_genesis_config},
-+            get_tmp_ledger_path_auto_delete,
-+        },
-         solana_runtime::{
-             bank::{Bank, SlotLeader},
-             bank_forks::BankForks,
-@@ -141,6 +171,7 @@ pub mod tests {
-         let health = RpcHealth::new(
-             optimistically_confirmed_bank.clone(),
-             highest_finalized.clone(),
-+            None,
-             health_check_slot_distance,
-             override_health_check.clone(),
-         );
-@@ -176,4 +207,34 @@ pub mod tests {
-         optimistically_confirmed_bank.write().unwrap().bank = bank31;
-         assert_eq!(health.check(), RpcHealthStatus::Ok);
-     }
-+
-+    #[test]
-+    fn test_get_health_tower_uses_blockstore_optimistic_slots() {
-+        let GenesisConfigInfo { genesis_config, .. } = create_genesis_config(100);
-+        let bank = Bank::new_for_tests(&genesis_config);
-+        let bank_forks = BankForks::new_rw_arc(bank);
-+        let optimistically_confirmed_bank =
-+            OptimisticallyConfirmedBank::locked_from_bank_forks_root(&bank_forks);
-+        let bank0 = bank_forks.read().unwrap().root_bank();
-+        let ledger_path = get_tmp_ledger_path_auto_delete!();
-+        let blockstore = Arc::new(Blockstore::open(ledger_path.path()).unwrap());
-+        let health = RpcHealth::new(
-+            optimistically_confirmed_bank.clone(),
-+            Arc::default(),
-+            Some(blockstore.clone()),
-+            10,
-+            Arc::new(AtomicBool::new(false)),
-+        );
-+
-+        assert_eq!(health.check(), RpcHealthStatus::Unknown);
-+
-+        blockstore
-+            .insert_optimistic_slot(30, &Hash::default(), 0)
-+            .unwrap();
-+        assert_eq!(health.check(), RpcHealthStatus::Behind { num_slots: 30 });
-+
-+        let bank20 = Arc::new(Bank::new_from_parent(bank0, SlotLeader::default(), 20));
-+        optimistically_confirmed_bank.write().unwrap().bank = bank20;
-+        assert_eq!(health.check(), RpcHealthStatus::Ok);
-+    }
- }
-diff --git a/rpc/src/rpc_service.rs b/rpc/src/rpc_service.rs
-index 2fca9bd..d0e7e6c 100644
---- a/rpc/src/rpc_service.rs
-+++ b/rpc/src/rpc_service.rs
-@@ -626,6 +626,7 @@ impl JsonRpcService {
-         let health = Arc::new(RpcHealth::new(
-             Arc::clone(&optimistically_confirmed_bank),
-             highest_finalized,
-+            Some(Arc::clone(&blockstore)),
-             config.health_check_slot_distance,
-             override_health_check,
-         ));
-diff --git a/rpc/src/rpc_subscriptions.rs b/rpc/src/rpc_subscriptions.rs
-index 09cf5e9..a5e2d04 100644
---- a/rpc/src/rpc_subscriptions.rs
-+++ b/rpc/src/rpc_subscriptions.rs
-@@ -147,6 +147,12 @@ impl std::fmt::Debug for NotificationEntry {
- }
- 
- #[allow(clippy::type_complexity)]
-+/// sol-drivechain: false when a bank at `slot` lies below the root. Its
-+/// account reads then show the state of a newer root, which a fallback made.
-+fn bmm_state_usable(bmm: bool, slot: Slot, bank_forks: &RwLock<BankForks>) -> bool {
-+    !bmm || slot >= bank_forks.read().unwrap().root()
-+}
-+
- fn check_commitment_and_notify<P, S, B, F, X, I>(
-     params: &P,
-     subscription: &SubscriptionInfo,
-@@ -156,6 +162,7 @@ fn check_commitment_and_notify<P, S, B, F, X, I>(
-     filter_results: F,
-     notifier: &RpcNotifier,
-     is_final: bool,
-+    reads_accounts: bool,
- ) -> bool
- where
-     S: Clone + Serialize,
-@@ -166,8 +173,15 @@ where
- {
-     let mut notified = false;
-     let bank = bank_forks.read().unwrap().get(slot);
--    if let Some(bank) = bank {
-+    let usable = || {
-+        !reads_accounts
-+            || bmm_state_usable(sol_drivechain_bmm::fork_choice::enabled(), slot, bank_forks)
-+    };
-+    if let Some(bank) = bank.filter(|_| usable()) {
-         let results = bank_method(&bank, params);
-+        if !usable() {
-+            return false;
-+        }
-         let mut w_last_notified_slot = subscription.last_notified_slot.write().unwrap();
-         let (filter_results, result_slot) =
-             filter_results(results, params, *w_last_notified_slot, bank);
-@@ -621,7 +635,9 @@ fn initial_last_notified_slot(
-             };
- 
-             let bank = bank_forks.read().unwrap().get(slot)?;
--            Some(bank.get_account_modified_slot(&params.pubkey)?.1)
-+            let modified = bank.get_account_modified_slot(&params.pubkey)?.1;
-+            bmm_state_usable(sol_drivechain_bmm::fork_choice::enabled(), slot, bank_forks)
-+                .then_some(modified)
-         }
-         _ => None,
-     }
-@@ -1167,6 +1183,7 @@ impl RpcSubscriptions {
-                             filter_account_result,
-                             notifier,
-                             false,
-+                            true,
-                         );
- 
-                         if notified {
-@@ -1198,6 +1215,7 @@ impl RpcSubscriptions {
-                             filter_logs_results,
-                             notifier,
-                             false,
-+                            false,
-                         );
- 
-                         if notified {
-@@ -1219,6 +1237,7 @@ impl RpcSubscriptions {
-                             filter_program_results,
-                             notifier,
-                             false,
-+                            true,
-                         );
- 
-                         if notified {
-@@ -1239,7 +1258,8 @@ impl RpcSubscriptions {
-                             },
-                             filter_signature_result,
-                             notifier,
--                            true, // Unsubscribe.
-+                            true, // Unsubscribe.,
-+                            false,
-                         );
- 
-                         if notified {
-@@ -1376,6 +1396,21 @@ pub(crate) mod tests {
-         std::{collections::HashSet, sync::atomic::AtomicU64},
-     };
- 
-+    #[test]
-+    fn test_bmm_state_below_the_root_sends_nothing() {
-+        let GenesisConfigInfo { genesis_config, .. } = create_genesis_config(100);
-+        let bank = Bank::new_for_tests(&genesis_config);
-+        let bank_forks = BankForks::new_rw_arc(bank);
-+        let bank0 = bank_forks.read().unwrap().get(0).unwrap();
-+        let bank1 = Bank::new_from_parent(bank0, SlotLeader::default(), 1);
-+        bank_forks.write().unwrap().insert(bank1);
-+        assert!(bmm_state_usable(true, 0, &bank_forks));
-+        bank_forks.write().unwrap().set_root(1, None, Some(0));
-+        assert!(!bmm_state_usable(true, 0, &bank_forks));
-+        assert!(bmm_state_usable(true, 1, &bank_forks));
-+        assert!(bmm_state_usable(false, 0, &bank_forks));
-+    }
-+
-     struct AccountResult {
-         lamports: u64,
-         subscription: u64,
 diff --git a/runtime/Cargo.toml b/runtime/Cargo.toml
 index eac3061..5b12a81 100644
 --- a/runtime/Cargo.toml
@@ -2622,7 +1756,7 @@ index 0000000..2840e1c
 +# everyone who runs the test benefits from these saved cases.
 +cc 2c44d5fdd9b5fea4dd0df33cde833e15387ca0c0ea59e8126ca61a648de4a45c # shrinks to commission = 0, total_fee = 890880
 diff --git a/runtime/src/bank.rs b/runtime/src/bank.rs
-index 5c30cc9..7d40546 100644
+index 5c30cc9..cccaf82 100644
 --- a/runtime/src/bank.rs
 +++ b/runtime/src/bank.rs
 @@ -251,6 +251,7 @@ use {
@@ -2633,13 +1767,13 @@ index 5c30cc9..7d40546 100644
  pub mod builtins;
  mod check_transactions;
  pub mod entry_bytes_budget;
-@@ -1213,6 +1214,21 @@ struct NewEpochBundle {
+@@ -1213,6 +1214,19 @@ struct NewEpochBundle {
      update_rewards_with_thread_pool_time_us: u64,
  }
  
-+/// sol-drivechain: features that mint or burn lamports, or that put another
-+/// consensus in place of BMM. No feature account can turn them on.
-+pub fn never_active_features() -> [Pubkey; 8] {
++/// sol-drivechain: features that mint or burn lamports. No feature account can
++/// turn them on.
++pub fn never_active_features() -> [Pubkey; 6] {
 +    [
 +        feature_set::validator_admission_ticket::id(),
 +        feature_set::pico_inflation::id(),
@@ -2647,15 +1781,13 @@ index 5c30cc9..7d40546 100644
 +        feature_set::full_inflation::mainnet::certusone::vote::id(),
 +        feature_set::remove_runtime_float_ops::id(),
 +        feature_set::double_disinflation_rate::id(),
-+        feature_set::alpenglow::id(),
-+        feature_set::alpenglow_fast_leader_handover::id(),
 +    ]
 +}
 +
  impl Bank {
      fn default_with_bank_rc(rc: BankRc) -> Self {
          let partitioned_rewards_stake_account_stores_per_block = rc
-@@ -2112,6 +2128,7 @@ impl Bank {
+@@ -2112,6 +2126,7 @@ impl Bank {
          // Update sysvars before processing transactions
          let (_, update_sysvars_time_us) = measure_us!({
              self.update_slot_hashes();
@@ -2663,7 +1795,32 @@ index 5c30cc9..7d40546 100644
              self.update_stake_history(Some(parent_epoch));
  
              if self.is_alpenglow() {
-@@ -3317,6 +3334,7 @@ impl Bank {
+@@ -2793,11 +2808,11 @@ impl Bank {
+     /// to the top `MAX_ALPENGLOW_VOTE_ACCOUNTS` that contain enough balance for admission.
+     fn maybe_burn_vat_from_staked_accounts(&mut self, epoch_stakes: &VersionedEpochStakes) {
+         let feature_snapshot = self.feature_set.snapshot();
+-        if !feature_snapshot.alpenglow {
++        let vat_to_burn_per_epoch = self.vat_to_burn_per_epoch();
++        if !feature_snapshot.alpenglow || vat_to_burn_per_epoch == 0 {
+             return;
+         }
+ 
+-        let vat_to_burn_per_epoch = self.vat_to_burn_per_epoch();
+         let vote_accounts = epoch_stakes.stakes().vote_accounts();
+         debug_assert!(vote_accounts.len() <= 2000);
+         // +1 for the incinerator account
+@@ -2983,8 +2998,9 @@ impl Bank {
+     }
+ 
+     /// Returns the Validator Admission Ticket burn for this bank's slot params.
++    /// sol-drivechain: zero, because only the peg may change the money supply.
+     pub(crate) fn vat_to_burn_per_epoch(&self) -> u64 {
+-        self.current_slot_params().vat_to_burn_per_epoch()
++        0
+     }
+ 
+     pub fn get_vat_health_for_next_epoch(
+@@ -3317,6 +3333,7 @@ impl Bank {
                  .accounts
                  .accounts_db
                  .mark_bank_frozen(self.bank_id());
@@ -2671,18 +1828,7 @@ index 5c30cc9..7d40546 100644
          }
      }
  
-@@ -3603,6 +3621,10 @@ impl Bank {
-         message: &impl SVMStaticMessage,
-         transaction_configuration: &TransactionConfiguration,
-     ) -> u64 {
-+        // sol-drivechain: the same waiver as the execution gives a staked vote.
-+        if self.is_staked_simple_vote_message(message) {
-+            return transaction_configuration.priority_fee_lamports;
-+        }
-         solana_fee::calculate_fee(
-             message,
-             self.fee_structure().lamports_per_signature,
-@@ -4312,6 +4334,15 @@ impl Bank {
+@@ -4312,6 +4329,14 @@ impl Bank {
          ));
          timings.saturating_add_in_place(ExecuteTimingType::CheckUs, check_us);
  
@@ -2693,29 +1839,11 @@ index 5c30cc9..7d40546 100644
 +            processing_config.strict_nonce_size_check,
 +        );
 +        let check_results = self.check_bmm_settles(sanitized_txs, check_results, bmm_check);
-+        let (check_results, free_votes) = self.waive_staked_vote_fees(sanitized_txs, check_results);
 +
          let (blockhash, blockhash_lamports_per_signature) =
              self.last_blockhash_and_lamports_per_signature();
  
-@@ -4338,7 +4369,7 @@ impl Bank {
-             rent: self.rent_collector.rent.clone(),
-         };
- 
--        let sanitized_output = self
-+        let mut sanitized_output = self
-             .transaction_processor
-             .load_and_execute_sanitized_transactions(
-                 self,
-@@ -4347,6 +4378,7 @@ impl Bank {
-                 &processing_environment,
-                 &processing_config,
-             );
-+        bmm::drop_failed_free_votes(&mut sanitized_output.processing_results, &free_votes);
- 
-         // Accumulate the errors returned by the batch processor.
-         error_counters.accumulate(&sanitized_output.error_metrics);
-@@ -4779,12 +4811,9 @@ impl Bank {
+@@ -4779,12 +4804,9 @@ impl Bank {
              .collect()
      }
  
@@ -2731,7 +1859,7 @@ index 5c30cc9..7d40546 100644
  
      /// Returns the accounts, sorted by pubkey, that were part of accounts lt hash calculation
      /// This is used when writing a bank hash details file.
-@@ -5429,6 +5458,7 @@ impl Bank {
+@@ -5429,6 +5451,7 @@ impl Bank {
              .load_by_program_slot(self.slot(), self.bank_id(), None)
      }
  
@@ -2739,7 +1867,7 @@ index 5c30cc9..7d40546 100644
      fn get_account_modified_since_parent(
          &self,
          pubkey: &Pubkey,
-@@ -6521,7 +6551,16 @@ impl Bank {
+@@ -6521,7 +6544,16 @@ impl Bank {
          let mut pending = AHashSet::new();
          let slot = self.slot();
  
@@ -2758,10 +1886,10 @@ index 5c30cc9..7d40546 100644
                  && let Some(feature) = feature::state::from_account(&account)
 diff --git a/runtime/src/bank/bmm.rs b/runtime/src/bank/bmm.rs
 new file mode 100644
-index 0000000..9cafa86
+index 0000000..cbf6a46
 --- /dev/null
 +++ b/runtime/src/bank/bmm.rs
-@@ -0,0 +1,1163 @@
+@@ -0,0 +1,753 @@
 +//! sol-drivechain: the settle and credit pre-checks.
 +//!
 +//! `settle_bmm(H, M, S)` pays the payee of the commitment in eCash block M at
@@ -2795,21 +1923,12 @@ index 0000000..9cafa86
 +    solana_account::{Account, AccountSharedData, ReadableAccount, WritableAccount},
 +    solana_hash::Hash,
 +    solana_pubkey::Pubkey,
-+    solana_runtime_transaction::transaction_with_meta::{
-+        StaticMessageWithMeta, TransactionWithMeta,
-+    },
-+    solana_svm::{
-+        account_loader::TransactionCheckResult,
-+        transaction_processing_result::{
-+            TransactionProcessingResult, TransactionProcessingResultExtensions,
-+        },
-+    },
-+    solana_svm_transaction::svm_message::SVMStaticMessage,
++    solana_runtime_transaction::transaction_with_meta::TransactionWithMeta,
++    solana_svm::account_loader::TransactionCheckResult,
 +    solana_transaction_error::TransactionError,
-+    solana_vote::vote_parser::deserialize_vote_instruction,
 +};
 +
-+/// Who runs the batch, which sets the depth and the wait of the check.
++/// Who runs the batch, which sets the depth of the check.
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +pub(super) enum BmmCheck {
 +    /// A leader. It needs N + 2 blocks on top, and it does not wait. It
@@ -2818,7 +1937,8 @@ index 0000000..9cafa86
 +    /// A simulation. It asks the same as a leader, and it keeps no answer.
 +    Simulation,
 +    /// Replay of a block from another validator. It needs N blocks on top,
-+    /// and it waits for the local enforcer within `REPLAY_WAIT` per slot.
++    /// and it does not wait. A "not ready" answer holds the slot for a
++    /// new replay.
 +    Replay,
 +}
 +
@@ -2833,9 +1953,6 @@ index 0000000..9cafa86
 +        }
 +    }
 +}
-+
-+/// A vote account with less than this part of the epoch stake pays its fee.
-+const MIN_VOTE_STAKE_PARTS: u64 = 1_000;
 +
 +impl Bank {
 +    /// Writes the parent into the block record when it is the last block of
@@ -2931,8 +2048,11 @@ index 0000000..9cafa86
 +                };
 +                let (key, data) = match answer {
 +                    Lookup::Ready(answer) => answer,
-+                    Lookup::NotYet | Lookup::Never => {
++                    lookup @ (Lookup::NotYet | Lookup::Never) => {
 +                        log::debug!("the BMM view has no answer for {question:?} as {check:?}");
++                        if check == BmmCheck::Replay && matches!(lookup, Lookup::NotYet) {
++                            view().note_not_ready(self.slot());
++                        }
 +                        return Err(TransactionError::ProgramExecutionTemporarilyRestricted {
 +                            account_index: program_id_index,
 +                        });
@@ -2946,86 +2066,6 @@ index 0000000..9cafa86
 +                Ok(details.with_runtime_account(key, account))
 +            })
 +            .collect()
-+    }
-+
-+    /// A simple vote pays no signature fee when its vote account holds stake
-+    /// in the epoch stakes and the authorized voter of that account signs
-+    /// it. Every other tx pays, so a free vote needs stake. The second value
-+    /// marks each tx without a fee for `drop_failed_free_votes`.
-+    pub(super) fn waive_staked_vote_fees(
-+        &self,
-+        sanitized_txs: &[impl TransactionWithMeta],
-+        check_results: Vec<TransactionCheckResult>,
-+    ) -> (Vec<TransactionCheckResult>, Vec<bool>) {
-+        check_results
-+            .into_iter()
-+            .zip(sanitized_txs)
-+            .map(|(result, tx)| match result {
-+                Ok(details) if self.is_staked_vote(tx) => {
-+                    (Ok(details.without_signature_fee()), true)
-+                }
-+                result => (result, false),
-+            })
-+            .unzip()
-+    }
-+
-+    /// True for a simple vote that pays no signature fee: one vote state
-+    /// update, whose vote account holds at least 1/`MIN_VOTE_STAKE_PARTS` of
-+    /// the epoch stake and whose authorized voter signs it.
-+    pub fn is_staked_vote(&self, tx: &impl StaticMessageWithMeta) -> bool {
-+        tx.is_simple_vote_transaction()
-+            && is_vote_state_update(tx)
-+            && self.is_staked_vote_message(tx)
-+    }
-+
-+    /// The same rule for a message alone, as a fee estimate sees it.
-+    pub(super) fn is_staked_simple_vote_message(&self, message: &impl SVMStaticMessage) -> bool {
-+        let signatures = vec![
-+            solana_signature::Signature::default();
-+            usize::try_from(message.num_transaction_signatures())
-+                .unwrap_or(usize::MAX)
-+        ];
-+        let simple =
-+            solana_transaction::simple_vote_transaction_checker::is_simple_vote_transaction_impl(
-+                &signatures,
-+                message.version() == solana_transaction::versioned::TransactionVersion::LEGACY,
-+                message
-+                    .program_instructions_iter()
-+                    .map(|(program_id, _)| program_id),
-+            );
-+        simple && is_vote_state_update(message) && self.is_staked_vote_message(message)
-+    }
-+
-+    // A simple vote is a legacy message, so its static keys are all its keys.
-+    fn is_staked_vote_message(&self, tx: &impl SVMStaticMessage) -> bool {
-+        let Some((_, instruction)) = tx.program_instructions_iter().next() else {
-+            return false;
-+        };
-+        let account_keys = tx.static_account_keys();
-+        let Some(vote_key) = instruction
-+            .accounts
-+            .first()
-+            .and_then(|index| account_keys.get(usize::from(*index)))
-+        else {
-+            return false;
-+        };
-+        let Some((stake, vote_account)) = self.get_current_epoch_vote_accounts().get(vote_key)
-+        else {
-+            return false;
-+        };
-+        if stake.saturating_mul(MIN_VOTE_STAKE_PARTS) < self.get_current_epoch_total_stake() {
-+            return false;
-+        }
-+        let Some(voter) = vote_account
-+            .vote_state_view()
-+            .get_authorized_voter(self.epoch())
-+        else {
-+            return false;
-+        };
-+        account_keys
-+            .iter()
-+            .position(|key| key == voter)
-+            .is_some_and(|index| tx.is_signer(index))
 +    }
 +
 +    fn recorded_answer(
@@ -3062,11 +2102,7 @@ index 0000000..9cafa86
 +            .and_then(|_| self.bmm_start_config());
 +        let wait = match check {
 +            BmmCheck::Leader | BmmCheck::Simulation => Wait::No,
-+            BmmCheck::Replay => Wait::Replay {
-+                slot: self.slot(),
-+                leader: self.leader_id().to_bytes(),
-+                epoch: self.epoch(),
-+            },
++            BmmCheck::Replay => Wait::Replay,
 +        };
 +        let answer = match (question, config) {
 +            (BridgeQuestion::Settle(question), None) => refused_settle(question),
@@ -3266,31 +2302,6 @@ index 0000000..9cafa86
 +    }
 +}
 +
-+/// A vote without a fee lands only when it succeeds. A failed one does not
-+/// land: a leader drops it, and a replay marks its block dead.
-+pub(super) fn drop_failed_free_votes(
-+    processing_results: &mut [TransactionProcessingResult],
-+    waived: &[bool],
-+) {
-+    for (result, waived) in processing_results.iter_mut().zip(waived) {
-+        if *waived && let Err(error) = result.flattened_result() {
-+            *result = Err(error);
-+        }
-+    }
-+}
-+
-+/// True when the first instruction is one TowerSync or UpdateVoteState, in
-+/// any of their forms.
-+fn is_vote_state_update(message: &impl SVMStaticMessage) -> bool {
-+    message
-+        .program_instructions_iter()
-+        .next()
-+        .is_some_and(|(_, instruction)| {
-+            deserialize_vote_instruction(instruction.data)
-+                .is_some_and(|instruction| instruction.is_single_vote_state_update())
-+        })
-+}
-+
 +struct Answer {
 +    key: Pubkey,
 +    data: Vec<u8>,
@@ -3343,28 +2354,13 @@ index 0000000..9cafa86
 +mod tests {
 +    use {
 +        super::*,
-+        crate::{
-+            bank::SlotLeader,
-+            genesis_utils::{
-+                ValidatorVoteKeypairs, create_genesis_config,
-+                create_genesis_config_with_vote_accounts,
-+            },
-+        },
-+        solana_clock::Slot,
++        crate::{bank::SlotLeader, genesis_utils::create_genesis_config},
 +        solana_instruction::{AccountMeta, Instruction},
 +        solana_keypair::Keypair,
 +        solana_runtime_transaction::runtime_transaction::RuntimeTransaction,
 +        solana_signer::Signer,
 +        solana_svm::account_loader::CheckedTransactionDetails,
-+        solana_transaction::{
-+            Transaction,
-+            sanitized::{MessageHash, SanitizedTransaction},
-+            versioned::VersionedTransaction,
-+        },
-+        solana_vote_program::{
-+            vote_instruction,
-+            vote_state::{TowerSync, Vote, VoteStateUpdate},
-+        },
++        solana_transaction::{Transaction, sanitized::SanitizedTransaction},
 +    };
 +
 +    fn config_data(next_height: u64, credited_height: u64, index: u64) -> Vec<u8> {
@@ -3429,7 +2425,6 @@ index 0000000..9cafa86
 +            sidechain_slot: 8,
 +            confirmations: 6,
 +            root_depth: 2,
-+            fallback_blocks: 6,
 +        };
 +        bank.store_account(
 +            &BMM_PARAMS_ID,
@@ -3637,283 +2632,6 @@ index 0000000..9cafa86
 +        )));
 +    }
 +
-+    fn vote_fee(bank: &Bank, tx: Transaction) -> u64 {
-+        let details = CheckedTransactionDetails::new(
-+            None,
-+            solana_program_runtime::execution_budget::SVMTransactionExecutionAndFeeBudgetLimits {
-+                fee_details: solana_fee_structure::FeeDetails::new(5_000, 7),
-+                ..Default::default()
-+            },
-+        );
-+        let tx = RuntimeTransaction::try_create(
-+            VersionedTransaction::from(tx),
-+            MessageHash::Compute,
-+            None,
-+            bank,
-+            bank.get_reserved_account_keys(),
-+        )
-+        .unwrap();
-+        let fee = bank
-+            .waive_staked_vote_fees(&[tx], vec![Ok(details)])
-+            .0
-+            .pop()
-+            .unwrap()
-+            .unwrap()
-+            .fee_details();
-+        assert_eq!(fee.prioritization_fee(), 7);
-+        fee.transaction_fee()
-+    }
-+
-+    #[test]
-+    fn only_a_vote_of_a_staked_authority_is_free() {
-+        let staked = ValidatorVoteKeypairs::new_rand();
-+        let unstaked = ValidatorVoteKeypairs::new_rand();
-+        let tiny = ValidatorVoteKeypairs::new_rand();
-+        let mut genesis = create_genesis_config_with_vote_accounts(
-+            1_000_000_000_000,
-+            &[&staked, &unstaked, &tiny],
-+            vec![1_000_000_000, 0, 900_000],
-+        );
-+        genesis.genesis_config.fee_rate_governor =
-+            solana_fee_calculator::FeeRateGovernor::new(5_000, 0);
-+        let bank = Bank::new_for_tests(&genesis.genesis_config);
-+        let voter_of = |keys: &ValidatorVoteKeypairs| {
-+            let vote_key = keys.vote_keypair.pubkey();
-+            let accounts = bank.get_current_epoch_vote_accounts();
-+            let voter = accounts.get(&vote_key).and_then(|(_, account)| {
-+                account
-+                    .vote_state_view()
-+                    .get_authorized_voter(bank.epoch())
-+                    .copied()
-+            });
-+            match voter {
-+                Some(voter) if voter == keys.node_keypair.pubkey() => {
-+                    keys.node_keypair.insecure_clone()
-+                }
-+                _ => keys.vote_keypair.insecure_clone(),
-+            }
-+        };
-+        let vote_tx = |vote_key: Pubkey, signer: &Keypair| {
-+            let instruction = vote_instruction::tower_sync(
-+                &vote_key,
-+                &signer.pubkey(),
-+                TowerSync::new_from_slot(0, Hash::default()),
-+            );
-+            Transaction::new_signed_with_payer(
-+                &[instruction],
-+                Some(&signer.pubkey()),
-+                &[signer],
-+                Hash::default(),
-+            )
-+        };
-+        let authority = voter_of(&staked);
-+        assert_eq!(
-+            vote_fee(&bank, vote_tx(staked.vote_keypair.pubkey(), &authority)),
-+            0
-+        );
-+        let stranger = Keypair::new();
-+        assert_eq!(
-+            vote_fee(&bank, vote_tx(staked.vote_keypair.pubkey(), &stranger)),
-+            5_000
-+        );
-+        let unstaked_authority = voter_of(&unstaked);
-+        assert_eq!(
-+            vote_fee(
-+                &bank,
-+                vote_tx(unstaked.vote_keypair.pubkey(), &unstaked_authority)
-+            ),
-+            5_000
-+        );
-+        let transfer = Transaction::new_signed_with_payer(
-+            &[solana_system_interface::instruction::transfer(
-+                &authority.pubkey(),
-+                &stranger.pubkey(),
-+                1,
-+            )],
-+            Some(&authority.pubkey()),
-+            &[&authority],
-+            Hash::default(),
-+        );
-+        assert_eq!(vote_fee(&bank, transfer), 5_000);
-+        let tiny_authority = voter_of(&tiny);
-+        assert_eq!(
-+            vote_fee(&bank, vote_tx(tiny.vote_keypair.pubkey(), &tiny_authority)),
-+            5_000
-+        );
-+        let estimate = |vote_key: Pubkey, signer: &Keypair| {
-+            let instruction = vote_instruction::tower_sync(
-+                &vote_key,
-+                &signer.pubkey(),
-+                TowerSync::new_from_slot(0, Hash::default()),
-+            );
-+            let message = solana_message::Message::new_with_blockhash(
-+                &[instruction],
-+                Some(&signer.pubkey()),
-+                &bank.last_blockhash(),
-+            );
-+            let message = solana_message::SanitizedMessage::try_from_legacy_message(
-+                message,
-+                &std::collections::HashSet::new(),
-+            )
-+            .unwrap();
-+            bank.get_fee_for_message(&message)
-+        };
-+        assert_eq!(estimate(staked.vote_keypair.pubkey(), &authority), Some(0));
-+        assert_eq!(
-+            estimate(staked.vote_keypair.pubkey(), &stranger),
-+            Some(5_000)
-+        );
-+        assert_eq!(
-+            estimate(tiny.vote_keypair.pubkey(), &tiny_authority),
-+            Some(5_000)
-+        );
-+    }
-+
-+    fn voter_of(bank: &Bank, keys: &ValidatorVoteKeypairs) -> Keypair {
-+        let voter = bank
-+            .get_current_epoch_vote_accounts()
-+            .get(&keys.vote_keypair.pubkey())
-+            .and_then(|(_, account)| {
-+                account
-+                    .vote_state_view()
-+                    .get_authorized_voter(bank.epoch())
-+                    .copied()
-+            });
-+        match voter {
-+            Some(voter) if voter == keys.node_keypair.pubkey() => {
-+                keys.node_keypair.insecure_clone()
-+            }
-+            _ => keys.vote_keypair.insecure_clone(),
-+        }
-+    }
-+
-+    fn signed(instruction: Instruction, signer: &Keypair, blockhash: Hash) -> Transaction {
-+        Transaction::new_signed_with_payer(
-+            &[instruction],
-+            Some(&signer.pubkey()),
-+            &[signer],
-+            blockhash,
-+        )
-+    }
-+
-+    #[test]
-+    fn only_a_vote_state_update_is_free() {
-+        let staked = ValidatorVoteKeypairs::new_rand();
-+        let mut genesis = create_genesis_config_with_vote_accounts(
-+            1_000_000_000_000,
-+            &[&staked],
-+            vec![1_000_000_000],
-+        );
-+        genesis.genesis_config.fee_rate_governor =
-+            solana_fee_calculator::FeeRateGovernor::new(5_000, 0);
-+        let bank = Bank::new_for_tests(&genesis.genesis_config);
-+        let authority = voter_of(&bank, &staked);
-+        let vote_key = staked.vote_keypair.pubkey();
-+        let legacy = vote_instruction::vote(
-+            &vote_key,
-+            &authority.pubkey(),
-+            Vote::new(vec![0], Hash::default()),
-+        );
-+        assert_eq!(
-+            vote_fee(&bank, signed(legacy, &authority, Hash::default())),
-+            5_000
-+        );
-+        let mut garbage = vote_instruction::tower_sync(
-+            &vote_key,
-+            &authority.pubkey(),
-+            TowerSync::new_from_slot(0, Hash::default()),
-+        );
-+        garbage.data = vec![0xff; 8];
-+        assert_eq!(
-+            vote_fee(&bank, signed(garbage, &authority, Hash::default())),
-+            5_000
-+        );
-+        let update = vote_instruction::update_vote_state(
-+            &vote_key,
-+            &authority.pubkey(),
-+            VoteStateUpdate::from(vec![(0, 1)]),
-+        );
-+        assert_eq!(
-+            vote_fee(&bank, signed(update, &authority, Hash::default())),
-+            0
-+        );
-+    }
-+
-+    #[test]
-+    fn a_free_vote_lands_only_when_it_succeeds() {
-+        let staked = ValidatorVoteKeypairs::new_rand();
-+        let unstaked = ValidatorVoteKeypairs::new_rand();
-+        let mut genesis = create_genesis_config_with_vote_accounts(
-+            1_000_000_000_000,
-+            &[&staked, &unstaked],
-+            vec![1_000_000_000, 0],
-+        );
-+        genesis.genesis_config.fee_rate_governor =
-+            solana_fee_calculator::FeeRateGovernor::new(5_000, 0);
-+        let (bank0, bank_forks) = Bank::new_with_bank_forks_for_tests(&genesis.genesis_config);
-+        let bank = Bank::new_from_parent_with_bank_forks(
-+            bank_forks.as_ref(),
-+            bank0.clone(),
-+            SlotLeader::default(),
-+            1,
-+        );
-+        let paid_by_node = |keys: &ValidatorVoteKeypairs, instruction: Instruction| {
-+            let authority = voter_of(&bank, keys);
-+            let payer = &keys.node_keypair;
-+            let mut signers = vec![payer];
-+            if authority.pubkey() != payer.pubkey() {
-+                signers.push(&authority);
-+            }
-+            Transaction::new_signed_with_payer(
-+                &[instruction],
-+                Some(&payer.pubkey()),
-+                &signers,
-+                bank.last_blockhash(),
-+            )
-+        };
-+        let tower_sync = |keys: &ValidatorVoteKeypairs, slot: Slot, hash: Hash| {
-+            let authority = voter_of(&bank, keys);
-+            let instruction = vote_instruction::tower_sync(
-+                &keys.vote_keypair.pubkey(),
-+                &authority.pubkey(),
-+                TowerSync::new_from_slot(slot, hash),
-+            );
-+            paid_by_node(keys, instruction)
-+        };
-+        let landed = |tx: &Transaction| {
-+            let _ = bank.process_transaction(tx);
-+            bank.get_signature_status(&tx.signatures[0])
-+        };
-+
-+        let payer = staked.node_keypair.pubkey();
-+        let balance = bank.get_balance(&payer);
-+        let count = bank.transaction_count();
-+        assert_eq!(landed(&tower_sync(&staked, 5, Hash::default())), None);
-+        assert_eq!(bank.get_balance(&payer), balance);
-+        assert_eq!(bank.transaction_count(), count);
-+
-+        assert_eq!(landed(&tower_sync(&staked, 0, bank0.hash())), Some(Ok(())));
-+        assert_eq!(bank.get_balance(&payer), balance);
-+
-+        let mut repeat = vote_instruction::tower_sync(
-+            &staked.vote_keypair.pubkey(),
-+            &voter_of(&bank, &staked).pubkey(),
-+            TowerSync::new_from_slot(0, bank0.hash()),
-+        );
-+        repeat.accounts.push(AccountMeta::new_readonly(
-+            solana_sdk_ids::sysvar::clock::id(),
-+            false,
-+        ));
-+        assert_eq!(landed(&paid_by_node(&staked, repeat)), None);
-+        assert_eq!(bank.get_balance(&payer), balance);
-+
-+        let unstaked_payer = unstaked.node_keypair.pubkey();
-+        let unstaked_balance = bank.get_balance(&unstaked_payer);
-+        let paid = tower_sync(&unstaked, 5, Hash::default());
-+        assert!(matches!(landed(&paid), Some(Err(_))));
-+        assert!(bank.get_balance(&unstaked_payer) < unstaked_balance);
-+    }
-+
 +    #[test]
 +    fn block_production_asks_as_a_leader() {
 +        assert_eq!(BmmCheck::of(true, false), BmmCheck::Simulation);
@@ -3984,10 +2702,10 @@ index 9f76944..a8aa8e2 100644
          let (validator_fee, delegator_fee) = if feature_snapshot.block_revenue_sharing {
              let clamped_commission_bps = u128::from(commission_bps.min(MAX_BPS));
 diff --git a/runtime/src/bank/tests.rs b/runtime/src/bank/tests.rs
-index dcba0c7..b0097d3 100644
+index dcba0c7..4b30047 100644
 --- a/runtime/src/bank/tests.rs
 +++ b/runtime/src/bank/tests.rs
-@@ -5086,11 +5086,37 @@ fn test_incinerator() {
+@@ -5086,11 +5086,50 @@ fn test_incinerator() {
          .unwrap();
      assert_eq!(bank.get_balance(&incinerator::id()), burn_amount);
      bank.freeze();
@@ -4000,6 +2718,19 @@ index dcba0c7..b0097d3 100644
 -    // Ensure that no rent was collected, and the entire burn amount was removed from bank
 -    // capitalization
 -    assert_eq!(bank.capitalization(), pre_capitalization - burn_amount);
++#[test]
++fn test_alpenglow_burns_no_vat_and_asks_for_no_vat_reserve() {
++    let (mut genesis_config, _mint_keypair) = create_genesis_config(1_000_000_000_000);
++    activate_feature(&mut genesis_config, feature_set::alpenglow::id());
++    let (bank, _bank_forks) = Bank::new_with_bank_forks_for_tests(&genesis_config);
++    assert!(bank.feature_set.snapshot().alpenglow);
++    assert_eq!(bank.vat_to_burn_per_epoch(), 0);
++    assert_eq!(
++        bank.minimum_vote_account_balance_for_vat(),
++        genesis_config.rent.minimum_balance(VoteStateV4::size_of())
++    );
++}
++
 +#[test]
 +fn test_no_feature_account_activates_a_never_active_feature() {
 +    let (mut genesis_config, _mint_keypair) =
@@ -4048,22 +2779,75 @@ index 4af507d..612a4d3 100644
                      && *slot >= highest_super_majority_root
                      && self.descendants[slot].contains(&root));
              !keep
-diff --git a/runtime/src/genesis_utils.rs b/runtime/src/genesis_utils.rs
-index 9e6252c..a353575 100644
---- a/runtime/src/genesis_utils.rs
-+++ b/runtime/src/genesis_utils.rs
-@@ -382,6 +382,11 @@ pub fn activate_alpenglow_at_genesis(genesis_config: &mut GenesisConfig) {
- }
+diff --git a/runtime/src/block_component_processor/vote_reward/epoch_inflation_account_state.rs b/runtime/src/block_component_processor/vote_reward/epoch_inflation_account_state.rs
+index 46598d1..bb6404c 100644
+--- a/runtime/src/block_component_processor/vote_reward/epoch_inflation_account_state.rs
++++ b/runtime/src/block_component_processor/vote_reward/epoch_inflation_account_state.rs
+@@ -7,7 +7,6 @@ use {
+     solana_clock::Epoch,
+     solana_genesis_config::GenesisConfig,
+     solana_pubkey::Pubkey,
+-    solana_rent::Rent,
+     solana_system_interface::program as system_program,
+     std::sync::LazyLock,
+     wincode::{SchemaRead, SchemaWrite},
+@@ -119,13 +118,21 @@ impl EpochInflationAccountState {
+             slots_per_epoch: genesis_config.epoch_schedule.slots_per_epoch,
+             epoch: 0,
+         };
++        // sol-drivechain: the reserve covers the size with both epochs, so
++        // `set_state` never mints its rent. Only the peg may change the money
++        // supply.
++        let full_size = wincode::serialized_size(&Self {
++            current: current.clone(),
++            prev: Some(current.clone()),
++        })
++        .unwrap();
+         let account = Self {
+             current,
+             prev: None,
+         };
+-        let account_size = wincode::serialized_size(&account).unwrap();
+-        let lamports = Rent::default()
+-            .minimum_balance(account_size.try_into().unwrap())
++        let lamports = genesis_config
++            .rent
++            .minimum_balance(full_size.try_into().unwrap())
+             .max(1);
+         let account = Account::new_data(lamports, &account, &system_program::ID).unwrap();
+         genesis_config
+@@ -334,6 +341,31 @@ mod tests {
+         }
+     }
  
- fn configure_alpenglow_at_genesis(genesis_config: &mut GenesisConfig) {
-+    // sol-drivechain: Alpenglow is never active, so a genesis holds no
-+    // Alpenglow state.
-+    if crate::bank::never_active_features().contains(&agave_feature_set::alpenglow::id()) {
-+        return;
++    #[test]
++    fn the_genesis_account_holds_the_rent_of_both_epochs() {
++        let mut genesis_config = create_genesis_config(10_000).genesis_config;
++        EpochInflationAccountState::insert_into_genesis_config(&mut genesis_config);
++        let bank_forks = BankForks::new_rw_arc(Bank::new_for_tests(&genesis_config));
++        let bank = bank_forks.read().unwrap().root_bank();
++        let capitalization = bank.capitalization();
++        let current = EpochInflationAccountState::new_from_bank(&bank)
++            .unwrap()
++            .current;
++        let state = EpochInflationAccountState {
++            prev: Some(current.clone()),
++            current: EpochInflationState {
++                epoch: 1,
++                ..current
++            },
++        };
++        state.set_state(&bank);
++        assert_eq!(
++            EpochInflationAccountState::new_from_bank(&bank),
++            Some(state)
++        );
++        assert_eq!(bank.capitalization(), capitalization);
 +    }
-     // PoH is in low power mode
-     genesis_config.poh_config.hashes_per_tick = None;
- 
++
+     #[test]
+     fn handles_prefunded_account() {
+         let GenesisConfigInfo {
 diff --git a/sol-drivechain-bmm/Cargo.toml b/sol-drivechain-bmm/Cargo.toml
 new file mode 100644
 index 0000000..d4468f6
@@ -5574,24 +4358,21 @@ index 0000000..248a0d1
 +}
 diff --git a/sol-drivechain-bmm/src/fork_choice.rs b/sol-drivechain-bmm/src/fork_choice.rs
 new file mode 100644
-index 0000000..4ba39d4
+index 0000000..c6fbf7f
 --- /dev/null
 +++ b/sol-drivechain-bmm/src/fork_choice.rs
-@@ -0,0 +1,2742 @@
+@@ -0,0 +1,2633 @@
 +//! BMM fork choice. eCash checkpoints select the Solana branch, and they move
-+//! the Solana root.
++//! the Solana root to a block that Votor finalized.
 +//!
 +//! A checkpoint is an eCash block whose BMM commitment h* has a published pair
 +//! (bank hash, payee) with SHA-256(bank hash ‖ payee) = h*. It counts when its
 +//! bank is frozen. The branch with the most checkpoints above the root wins.
-+//! In a tie the node builds on the lower bank hash, but a tie roots and
-+//! prunes nothing, so the next checkpoint decides it. The root moves to the
++//! A tie roots and prunes nothing, so the next checkpoint decides it. The root moves to the
 +//! newest checkpoint on the winning branch with `root_depth` eCash blocks on
-+//! top.
-+//! When no checkpoint comes for `fallback_blocks` eCash blocks, the root
-+//! follows the stake votes again. A checkpoint for an absent bank never
-+//! stops the fallback, but it counts for a restart, and the replay after the
-+//! restart decides. A commitment without a pair is not a checkpoint.
++//! top. A checkpoint for an absent bank counts only for a restart, and the
++//! replay after the restart decides. A commitment without a pair is not a
++//! checkpoint.
 +//!
 +//! A checkpoint at eCash height H counts only when the bridge config of its
 +//! bank credited every deposit through H - lag, and the active eCash chain
@@ -5618,10 +4399,6 @@ index 0000000..4ba39d4
 +/// K, the eCash blocks on top of a checkpoint before it becomes a root.
 +pub const DEFAULT_ROOT_DEPTH: u64 = 2;
 +
-+/// L, the eCash blocks without a checkpoint before the root follows the stake
-+/// votes.
-+pub const DEFAULT_FALLBACK_BLOCKS: u64 = 6;
-+
 +/// The anchors stay this many eCash blocks below the tip, the same window that
 +/// the view reads at start.
 +const ANCHOR_WINDOW: u64 = 4032;
@@ -5636,19 +4413,17 @@ index 0000000..4ba39d4
 +
 +static ENABLED: AtomicBool = AtomicBool::new(false);
 +static FINAL_ROOT: AtomicU64 = AtomicU64::new(0);
++static VOTOR_ROOT: AtomicU64 = AtomicU64::new(0);
 +static ROOT_DEPTH: AtomicU64 = AtomicU64::new(DEFAULT_ROOT_DEPTH);
-+static FALLBACK_BLOCKS: AtomicU64 = AtomicU64::new(DEFAULT_FALLBACK_BLOCKS);
-+static VOTE_FLOOR: AtomicU64 = AtomicU64::new(0);
 +
 +/// Lets BMM checkpoints select the fork and move the root.
 +pub fn enable() {
 +    ENABLED.store(true, Ordering::Relaxed);
 +}
 +
-+/// Sets K and L from the genesis.
++/// Sets K from the genesis.
 +pub fn set_params(params: Params) {
 +    ROOT_DEPTH.store(params.root_depth, Ordering::Relaxed);
-+    FALLBACK_BLOCKS.store(params.fallback_blocks, Ordering::Relaxed);
 +}
 +
 +/// Sets the newest root that BMM checkpoints moved. Later pairs cannot take
@@ -5661,41 +4436,37 @@ index 0000000..4ba39d4
 +    FINAL_ROOT.load(Ordering::Relaxed)
 +}
 +
++/// Sets the newest block that Votor finalized. It is the RPC `confirmed`
++/// level, and the BMM root never passes it.
++pub fn set_votor_root(slot: Slot) {
++    VOTOR_ROOT.fetch_max(slot, Ordering::Relaxed);
++}
++
++pub fn votor_root() -> Slot {
++    VOTOR_ROOT.load(Ordering::Relaxed)
++}
++
 +/// True when BMM checkpoints select the fork and move the root.
 +pub fn enabled() -> bool {
 +    ENABLED.load(Ordering::Relaxed)
-+}
-+
-+/// Stops every vote at or below `slot`. A start that drops the tower sets it
-+/// to the last vote of that tower.
-+pub fn raise_vote_floor(slot: Slot) {
-+    VOTE_FLOOR.fetch_max(slot, Ordering::Relaxed);
-+}
-+
-+/// The highest slot that this process must not vote on.
-+pub fn vote_floor() -> Slot {
-+    VOTE_FLOOR.load(Ordering::Relaxed)
 +}
 +
 +/// The values that `enable` set.
 +pub fn params() -> Params {
 +    Params {
 +        root_depth: ROOT_DEPTH.load(Ordering::Relaxed),
-+        fallback_blocks: FALLBACK_BLOCKS.load(Ordering::Relaxed),
 +    }
 +}
 +
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +pub struct Params {
 +    pub root_depth: u64,
-+    pub fallback_blocks: u64,
 +}
 +
 +impl Default for Params {
 +    fn default() -> Self {
 +        Self {
 +            root_depth: DEFAULT_ROOT_DEPTH,
-+            fallback_blocks: DEFAULT_FALLBACK_BLOCKS,
 +        }
 +    }
 +}
@@ -5759,8 +4530,6 @@ index 0000000..4ba39d4
 +    /// lost the fork choice, so they ask for no restart while the checkpoint
 +    /// that beat them stays on the active eCash chain.
 +    pub new_pruned: Vec<Pruned>,
-+    /// No checkpoint came for `fallback_blocks` eCash blocks.
-+    pub fallback: bool,
 +    /// The heads with the most checkpoints. More than one is a tie.
 +    pub tied: usize,
 +}
@@ -5783,20 +4552,6 @@ index 0000000..4ba39d4
 +        })
 +        .collect();
 +
-+    // Only the first checkpoint of each bank counts, so commitments to the
-+    // root bank again and again do not hold the fallback off.
-+    let mut first_heights: HashMap<BankHash, u64> = HashMap::new();
-+    for (checkpoint, _) in matched.iter().filter(|(_, slot)| *slot >= root) {
-+        let height = first_heights
-+            .entry(checkpoint.bank_hash)
-+            .or_insert(checkpoint.height);
-+        *height = (*height).min(checkpoint.height);
-+    }
-+    let fallback = first_heights
-+        .values()
-+        .max()
-+        .is_none_or(|height| tip_height.saturating_sub(*height) >= params.fallback_blocks);
-+
 +    let mut direct: HashMap<Slot, usize> = HashMap::new();
 +    for (_, slot) in matched.iter().filter(|(_, slot)| *slot > root) {
 +        let count = direct.entry(*slot).or_default();
@@ -5808,10 +4563,7 @@ index 0000000..4ba39d4
 +        .map(|slot| (*slot, tree.count(*slot, root, &direct, &mut counts)))
 +        .collect();
 +    let Some(count) = heads.iter().map(|(_, count)| *count).max() else {
-+        return Choice {
-+            fallback,
-+            ..Choice::default()
-+        };
++        return Choice::default();
 +    };
 +    let tied: Vec<Slot> = heads
 +        .iter()
@@ -5819,10 +4571,7 @@ index 0000000..4ba39d4
 +        .map(|(slot, _)| *slot)
 +        .collect();
 +    let Some(head) = tied.iter().copied().min_by_key(|slot| tree.hash(*slot)) else {
-+        return Choice {
-+            fallback,
-+            ..Choice::default()
-+        };
++        return Choice::default();
 +    };
 +    // A tie roots and prunes nothing. The next checkpoint decides it.
 +    let decided = tied.len() == 1;
@@ -5875,7 +4624,6 @@ index 0000000..4ba39d4
 +        new_root,
 +        new_anchors,
 +        new_pruned,
-+        fallback,
 +        tied: tied.len(),
 +    }
 +}
@@ -6094,14 +4842,6 @@ index 0000000..4ba39d4
 +    screened
 +}
 +
-+/// True when a pending checkpoint came less than `fallback_blocks` eCash
-+/// blocks ago. Such a checkpoint stops the fallback.
-+pub fn pending_stops_fallback(pending: &[u64], tip_height: u64, params: Params) -> bool {
-+    pending
-+        .iter()
-+        .any(|height| tip_height.saturating_sub(*height) < params.fallback_blocks)
-+}
-+
 +/// A request to restart from a snapshot at or below `anchor.slot`.
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +pub struct Restart {
@@ -6185,8 +4925,8 @@ index 0000000..4ba39d4
 +/// Finds a branch that splits behind the root and holds more checkpoints than
 +/// this branch.
 +///
-+/// The root can pass the newest active anchor in two ways: the stake votes
-+/// moved it in a fallback, or an eCash reorg removed a newer anchor. If more
++/// The root can pass the newest active anchor when an eCash reorg removed a
++/// newer anchor. If more
 +/// checkpoints above the split name banks that this node does not know, the
 +/// node must replay from a snapshot at or below an anchor below the split.
 +/// Unknown checkpoints at or below `saved.handled_height` caused an earlier
@@ -6437,7 +5177,7 @@ index 0000000..4ba39d4
 +    }
 +}
 +
-+/// Stops the fallback and the BMM root moves while the hold waits, because a
++/// Stops the BMM root moves while the hold waits, because a
 +/// waited bank can be on any branch above the root. The hold ends when this
 +/// node holds each of its banks, because a bank that is still absent causes a
 +/// restart after the end. The first eCash block after the first tip that
@@ -6468,7 +5208,6 @@ index 0000000..4ba39d4
 +            true
 +        }
 +    };
-+    choice.fallback = false;
 +    choice.new_root = None;
 +    changed
 +}
@@ -6671,10 +5410,7 @@ index 0000000..4ba39d4
 +mod tests {
 +    use super::*;
 +
-+    const PARAMS: Params = Params {
-+        root_depth: 2,
-+        fallback_blocks: 6,
-+    };
++    const PARAMS: Params = Params { root_depth: 2 };
 +
 +    fn hash(slot: Slot) -> BankHash {
 +        let mut hash = [0u8; 32];
@@ -6915,8 +5651,6 @@ index 0000000..4ba39d4
 +        let screened = screen(&[checkpoint(100, 13)], &before, &BelowRoot::default());
 +        assert!(screened.counted.is_empty());
 +        assert_eq!(screened.pending, vec![100]);
-+        assert!(pending_stops_fallback(&screened.pending, 105, PARAMS));
-+        assert!(!pending_stops_fallback(&screened.pending, 106, PARAMS));
 +        let after = HashMap::from([(hash(13), credited(98))]);
 +        let screened = screen(&[checkpoint(100, 13)], &after, &BelowRoot::default());
 +        assert_eq!(screened.counted, vec![checkpoint(100, 13)]);
@@ -6999,9 +5733,6 @@ index 0000000..4ba39d4
 +                checkpoints.push(checkpoint(201, 64));
 +            }
 +            let screened = screen_root(&checkpoints, &ancestors, &saved);
-+            let mut choice = choose(96, &banks, &screened.counted, 206, PARAMS);
-+            choice.fallback &= !pending_stops_fallback(&screened.pending, 206, PARAMS);
-+            assert!(choice.fallback);
 +            let candidates: Vec<_> = screened
 +                .counted
 +                .iter()
@@ -7035,12 +5766,12 @@ index 0000000..4ba39d4
 +    }
 +
 +    #[test]
-+    fn an_ancestor_with_old_credits_keeps_the_fallback_and_restart() {
++    fn an_ancestor_with_old_credits_keeps_the_restart() {
 +        check_ancestor_checkpoint(100, block(100), Rejection::TooFewCredits(100));
 +    }
 +
 +    #[test]
-+    fn an_ancestor_with_dropped_credits_keeps_the_fallback_and_restart() {
++    fn an_ancestor_with_dropped_credits_keeps_the_restart() {
 +        check_ancestor_checkpoint(101, [0xda; 32], Rejection::Dropped);
 +    }
 +
@@ -7092,18 +5823,21 @@ index 0000000..4ba39d4
 +    }
 +
 +    #[test]
-+    fn checkpoints_for_absent_banks_never_stop_the_fallback() {
++    fn checkpoints_for_absent_banks_select_no_head() {
 +        let checkpoints = [checkpoint(90, 11), unknown(104), unknown(105)];
 +        let screened = screen(
 +            &checkpoints,
 +            &HashMap::from([(hash(11), credited(90))]),
 +            &BelowRoot::default(),
 +        );
-+        assert!(choose(10, &split(), &screened.counted, 105, PARAMS).fallback);
++        assert_eq!(
++            choose(10, &split(), &screened.counted, 105, PARAMS).head,
++            Some(11)
++        );
 +    }
 +
 +    #[test]
-+    fn repeated_checkpoints_for_an_anchor_out_of_the_record_never_stop_the_fallback() {
++    fn repeated_checkpoints_for_an_anchor_out_of_the_record_select_no_head() {
 +        let banks = tree(&[(96, 0), (97, 96)]);
 +        let deposits = HashMap::from([(hash(96), credited(300)), (hash(97), credited(300))]);
 +        let record = [RecordedBlock {
@@ -7130,12 +5864,8 @@ index 0000000..4ba39d4
 +            assert!(screened.absent.is_empty());
 +            assert_eq!(screened.rejected, vec![(old_bank, Rejection::OutOfRecord)]);
 +            let choice = choose(96, &banks, &screened.counted, tip_height, PARAMS);
-+            assert!(choice.fallback);
-+            assert!(!pending_stops_fallback(
-+                &screened.pending,
-+                tip_height,
-+                PARAMS
-+            ));
++            assert_eq!(choice.head, None);
++            assert!(screened.pending.is_empty());
 +        }
 +    }
 +
@@ -7158,17 +5888,9 @@ index 0000000..4ba39d4
 +    }
 +
 +    #[test]
-+    fn the_vote_floor_only_goes_up() {
-+        raise_vote_floor(50);
-+        raise_vote_floor(20);
-+        assert_eq!(vote_floor(), 50);
-+    }
-+
-+    #[test]
-+    fn no_checkpoint_gives_no_head_and_a_fallback() {
++    fn no_checkpoint_gives_no_head() {
 +        let choice = choose(10, &split(), &[], 100, PARAMS);
 +        assert_eq!(choice.head, None);
-+        assert!(choice.fallback);
 +    }
 +
 +    #[test]
@@ -7270,16 +5992,10 @@ index 0000000..4ba39d4
 +    }
 +
 +    #[test]
-+    fn a_tie_that_lasts_l_blocks_falls_back_and_roots_nothing() {
++    fn a_tie_that_lasts_roots_nothing() {
 +        let checkpoints = [checkpoint(100, 12), checkpoint(101, 13)];
-+        let choice = choose(
-+            10,
-+            &shared(),
-+            &checkpoints,
-+            101 + PARAMS.fallback_blocks,
-+            PARAMS,
-+        );
-+        assert!(choice.fallback);
++        let choice = choose(10, &shared(), &checkpoints, 107, PARAMS);
++        assert_eq!(choice.tied, 2);
 +        assert_eq!(choice.new_root, None);
 +        assert!(choice.new_anchors.is_empty());
 +    }
@@ -7391,58 +6107,21 @@ index 0000000..4ba39d4
 +    }
 +
 +    #[test]
-+    fn the_fallback_starts_after_l_blocks_without_a_checkpoint() {
-+        let checkpoints = [checkpoint(100, 11)];
-+        assert!(!choose(10, &split(), &checkpoints, 105, PARAMS).fallback);
-+        assert!(choose(10, &split(), &checkpoints, 106, PARAMS).fallback);
-+    }
-+
-+    #[test]
-+    fn a_checkpoint_below_the_root_never_stops_the_fallback() {
++    fn a_checkpoint_below_the_root_selects_no_head() {
 +        let checkpoints = [checkpoint(100, 5)];
-+        assert!(choose(10, &split(), &checkpoints, 100, PARAMS).fallback);
++        assert_eq!(choose(10, &split(), &checkpoints, 100, PARAMS).head, None);
 +    }
 +
 +    #[test]
-+    fn a_pending_checkpoint_stops_the_fallback() {
-+        let checkpoints = [checkpoint(90, 11)];
-+        for (tip_height, fallback) in [(105, false), (110, true)] {
-+            let choice = choose(10, &split(), &checkpoints, tip_height, PARAMS);
-+            assert!(choice.fallback);
-+            assert_eq!(
-+                choice.fallback && !pending_stops_fallback(&[104], tip_height, PARAMS),
-+                fallback,
-+                "tip {tip_height}"
-+            );
-+        }
-+    }
-+
-+    #[test]
-+    fn repeated_commitments_to_the_root_bank_never_stop_the_fallback() {
++    fn repeated_commitments_to_the_root_bank_select_no_head() {
 +        for tip_height in 100..110 {
 +            let checkpoints: Vec<Checkpoint> = (100..=tip_height)
 +                .map(|height| checkpoint(height, 10))
 +                .collect();
 +            let choice = choose(10, &split(), &checkpoints, tip_height, PARAMS);
-+            assert_eq!(choice.head, None);
-+            assert_eq!(
-+                choice.fallback,
-+                tip_height >= 100 + PARAMS.fallback_blocks,
-+                "fallback at tip {tip_height}"
-+            );
++            assert_eq!(choice.head, None, "head at tip {tip_height}");
++            assert_eq!(choice.new_root, None);
 +        }
-+    }
-+
-+    #[test]
-+    fn the_anchor_at_the_root_holds_the_fallback_from_its_first_height() {
-+        let banks = tree(&[(12, 0), (13, 12)]);
-+        let checkpoints = [
-+            checkpoint(100, 11),
-+            checkpoint(101, 12),
-+            checkpoint(105, 12),
-+        ];
-+        assert!(!choose(12, &banks, &checkpoints, 106, PARAMS).fallback);
-+        assert!(choose(12, &banks, &checkpoints, 107, PARAMS).fallback);
 +    }
 +
 +    #[test]
@@ -7480,16 +6159,17 @@ index 0000000..4ba39d4
 +    }
 +
 +    #[test]
-+    fn a_checkpoint_for_an_unknown_bank_never_stops_the_fallback_but_counts_for_a_restart() {
++    fn a_checkpoint_for_an_unknown_bank_counts_only_for_a_restart() {
 +        let banks = tree(&[(96, 0)]);
 +        let saved = saved(&[anchor(100, 32)], &[], 0);
 +        let fake = unknown(203);
 +        let screened = screen_root(&[fake], &[], &saved);
 +        assert_eq!(screened.absent, vec![fake]);
 +        assert!(screened.pending.is_empty());
-+        let mut choice = choose(96, &banks, &screened.counted, 204, PARAMS);
-+        choice.fallback &= !pending_stops_fallback(&screened.pending, 204, PARAMS);
-+        assert!(choice.fallback);
++        assert_eq!(
++            choose(96, &banks, &screened.counted, 204, PARAMS).head,
++            None
++        );
 +        let after_k = 203 + PARAMS.root_depth;
 +        assert_eq!(
 +            restart(
@@ -7565,7 +6245,6 @@ index 0000000..4ba39d4
 +    fn held(new_root: Option<Slot>) -> Choice {
 +        Choice {
 +            new_root,
-+            fallback: true,
 +            ..Choice::default()
 +        }
 +    }
@@ -7577,12 +6256,11 @@ index 0000000..4ba39d4
 +    }
 +
 +    #[test]
-+    fn a_hold_stops_the_fallback_and_the_root_until_its_bank_arrives() {
++    fn a_hold_stops_the_root_until_its_bank_arrives() {
 +        let mut saved = Saved::default();
 +        seen_hold(&mut saved, vec![[0xee; 32]], 120);
 +        let mut choice = held(Some(12));
 +        assert!(!apply_hold(&mut choice, &mut saved, |_| false, 120));
-+        assert!(!choice.fallback);
 +        assert_eq!(choice.new_root, None);
 +        let mut choice = held(Some(12));
 +        assert!(apply_hold(
@@ -7591,7 +6269,6 @@ index 0000000..4ba39d4
 +            |bank| *bank == [0xee; 32],
 +            120
 +        ));
-+        assert!(choice.fallback);
 +        assert_eq!(choice.new_root, Some(12));
 +        assert_eq!(saved.hold, None);
 +        assert_eq!(saved.hold_pause_until, 0);
@@ -7603,7 +6280,6 @@ index 0000000..4ba39d4
 +        seen_hold(&mut saved, vec![[0xee; 32]], 120);
 +        let mut choice = held(Some(12));
 +        assert!(apply_hold(&mut choice, &mut saved, |_| false, 121));
-+        assert!(choice.fallback);
 +        assert_eq!(choice.new_root, Some(12));
 +        assert_eq!(saved.hold, None);
 +        start_hold(&mut saved, vec![[0xef; 32]], 121);
@@ -7628,7 +6304,6 @@ index 0000000..4ba39d4
 +            choice.new_root, None,
 +            "a block during the start ends no hold"
 +        );
-+        assert!(!choice.fallback);
 +        assert_eq!(
 +            saved.hold,
 +            Some(Hold {
@@ -8322,10 +6997,10 @@ index 0000000..4ba39d4
 +}
 diff --git a/sol-drivechain-bmm/src/lib.rs b/sol-drivechain-bmm/src/lib.rs
 new file mode 100644
-index 0000000..82fe242
+index 0000000..8282cc1
 --- /dev/null
 +++ b/sol-drivechain-bmm/src/lib.rs
-@@ -0,0 +1,2132 @@
+@@ -0,0 +1,1788 @@
 +//! The eCash view of a SOL drivechain validator.
 +//!
 +//! Each validator reads the active eCash chain from its own enforcer. Before a
@@ -8353,11 +7028,8 @@ index 0000000..82fe242
 +use {
 +    solana_pubkey::Pubkey,
 +    std::{
-+        collections::{BTreeMap, HashMap},
-+        sync::{
-+            Arc, Condvar, Mutex, OnceLock,
-+            atomic::{AtomicBool, Ordering},
-+        },
++        collections::{BTreeMap, BTreeSet},
++        sync::{Arc, Mutex, OnceLock, atomic::AtomicBool},
 +        time::{Duration, Instant},
 +    },
 +};
@@ -8479,8 +7151,8 @@ index 0000000..82fe242
 +pub const BMM_PARAMS_ID: Pubkey =
 +    Pubkey::from_str_const("BmmParams1111111111111111111111111111111111");
 +
-+const PARAMS_MAGIC: [u8; 8] = *b"bmmprm01";
-+pub const PARAMS_LEN: usize = 8 + 1 + 8 + 8 + 8;
++const PARAMS_MAGIC: [u8; 8] = *b"bmmprm02";
++pub const PARAMS_LEN: usize = 8 + 1 + 8 + 8;
 +
 +/// The BMM values of the cluster, from the genesis.
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -8491,8 +7163,6 @@ index 0000000..82fe242
 +    pub confirmations: u64,
 +    /// K, the eCash blocks on top of a checkpoint before it becomes a root.
 +    pub root_depth: u64,
-+    /// L, the eCash blocks without a checkpoint before the stake votes root.
-+    pub fallback_blocks: u64,
 +}
 +
 +impl ChainParams {
@@ -8502,7 +7172,6 @@ index 0000000..82fe242
 +        data[8] = self.sidechain_slot;
 +        data[9..17].copy_from_slice(&self.confirmations.to_le_bytes());
 +        data[17..25].copy_from_slice(&self.root_depth.to_le_bytes());
-+        data[25..33].copy_from_slice(&self.fallback_blocks.to_le_bytes());
 +        data
 +    }
 +
@@ -8520,18 +7189,9 @@ index 0000000..82fe242
 +            sidechain_slot: data[8],
 +            confirmations: word(9)?,
 +            root_depth: word(17)?,
-+            fallback_blocks: word(25)?,
 +        })
 +    }
 +}
-+
-+/// The questions of one replayed slot wait this long in all for a late
-+/// eCash block, while the enforcer answers.
-+pub const REPLAY_WAIT: Duration = Duration::from_secs(10);
-+
-+/// The replayed slots of one leader in one epoch wait this long in all, so a
-+/// staked leader cannot make each of its blocks wait `REPLAY_WAIT`.
-+pub const LEADER_REPLAY_WAIT: Duration = Duration::from_secs(60);
 +
 +/// The size of the `BmmAnswer` data: height, block hash, found, commitment,
 +/// Solana block, recorded, credited height, credits active.
@@ -8624,7 +7284,7 @@ index 0000000..82fe242
 +}
 +
 +/// Runs `f` as block production, so the BMM check of the bank asks as a
-+/// leader: no wait, and N + 2 blocks on top.
++/// leader, with N + 2 blocks on top.
 +pub fn produce_block<T>(f: impl FnOnce() -> T) -> T {
 +    struct Restore(bool);
 +    impl Drop for Restore {
@@ -9068,20 +7728,13 @@ index 0000000..82fe242
 +    }
 +}
 +
-+/// How long a question may wait for the enforcer.
++/// Who asks the view. No question waits for the enforcer.
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +pub enum Wait {
-+    /// A leader or a simulation: no wait.
++    /// A leader or a simulation.
 +    No,
-+    /// Replay of `slot` of `leader` in `epoch`. All questions of one slot
-+    /// share `REPLAY_WAIT`, and all slots of the leader in the epoch share
-+    /// `LEADER_REPLAY_WAIT`. While the enforcer does not answer, the wait has
-+    /// no limit, so an outage stops the replay and marks no block dead.
-+    Replay {
-+        slot: u64,
-+        leader: [u8; 32],
-+        epoch: u64,
-+    },
++    /// A replay. While the enforcer is away, the view cannot say "never".
++    Replay,
 +}
 +
 +/// The view drops blocks this far below the tip, except a backfill that a
@@ -9092,15 +7745,10 @@ index 0000000..82fe242
 +/// The enforcer is away when the poller read nothing for this long.
 +const HEALTH_WINDOW: Duration = Duration::from_secs(10);
 +
-+/// A backfill that adds no block for this long stops to hold a replay.
-+const BACKFILL_STALL: Duration = Duration::from_secs(5);
++/// A held replay tries again after this time, or at the next view change.
++pub const REPLAY_HOLD: Duration = Duration::from_secs(1);
 +
-+/// One step of a wait, so an exit or a recovered enforcer is seen soon.
-+const WAIT_STEP: Duration = Duration::from_secs(1);
-+
-+const MAX_BUDGETS: usize = 512;
-+
-+/// A lookup inside the view. `Backfill` waits for older blocks.
++/// A lookup inside the view. `Backfill` asks for older blocks.
 +enum Found<T> {
 +    Ready(T),
 +    NotYet,
@@ -9125,31 +7773,17 @@ index 0000000..82fe242
 +    synced_at: Option<Instant>,
 +    /// The exit flag of the poller. `None` while no poller runs.
 +    exit: Option<Arc<AtomicBool>>,
-+    /// The end of the wait of each replayed slot.
-+    budgets: HashMap<u64, Duration>,
-+    /// The wait that each leader has left in an epoch.
-+    leader_budgets: HashMap<([u8; 32], u64), Duration>,
-+    /// The last time that a backfill started or added older blocks.
-+    backfill_progress: Option<Instant>,
++    /// Replayed slots with a question that the view could not answer yet.
++    not_ready: BTreeSet<u64>,
++    /// Replayed slots that wait for a view change, with the start time and
++    /// the generation at the start.
++    held: BTreeMap<u64, (Instant, u64)>,
 +}
 +
 +impl State {
-+    /// True while a backfill adds blocks. Its wait takes no slot budget,
-+    /// and the floor of each question bounds its length.
-+    fn backfilling(&self) -> bool {
-+        self.backfill_progress
-+            .is_some_and(|at| at.elapsed() < BACKFILL_STALL)
-+    }
-+
 +    fn healthy(&self) -> bool {
 +        self.synced_at
 +            .is_some_and(|synced_at| synced_at.elapsed() < HEALTH_WINDOW)
-+    }
-+
-+    fn exiting(&self) -> bool {
-+        self.exit
-+            .as_ref()
-+            .is_some_and(|exit| exit.load(Ordering::Relaxed))
 +    }
 +
 +    fn lowest(&self) -> Option<u64> {
@@ -9160,9 +7794,6 @@ index 0000000..82fe242
 +    fn below_view<T>(&mut self, height: u64, floor: u64) -> Found<T> {
 +        if height < floor {
 +            return Found::Never;
-+        }
-+        if self.wanted_low.is_none_or(|wanted| height < wanted) {
-+            self.backfill_progress = Some(Instant::now());
 +        }
 +        self.wanted_low = Some(self.wanted_low.map_or(height, |wanted| wanted.min(height)));
 +        let pin = self
@@ -9208,38 +7839,6 @@ index 0000000..82fe242
 +        Found::NotYet
 +    }
 +
-+    /// The healthy wait that `slot` and its leader have left. A wait while
-+    /// the enforcer is away or a backfill adds blocks uses none of it.
-+    fn budget(&mut self, slot: u64, leader: ([u8; 32], u64)) -> Duration {
-+        if self.budgets.len() >= MAX_BUDGETS {
-+            let mut slots: Vec<u64> = self.budgets.keys().copied().collect();
-+            slots.sort_unstable();
-+            for old in &slots[..slots.len() / 2] {
-+                self.budgets.remove(old);
-+            }
-+        }
-+        if self.leader_budgets.len() >= MAX_BUDGETS {
-+            let newest = self.leader_budgets.keys().map(|(_, epoch)| *epoch).max();
-+            self.leader_budgets
-+                .retain(|(_, epoch), _| Some(*epoch) == newest);
-+        }
-+        let slot_left = *self.budgets.entry(slot).or_insert(REPLAY_WAIT);
-+        let leader_left = *self
-+            .leader_budgets
-+            .entry(leader)
-+            .or_insert(LEADER_REPLAY_WAIT);
-+        slot_left.min(leader_left)
-+    }
-+
-+    fn spend(&mut self, slot: u64, leader: ([u8; 32], u64), spent: Duration) {
-+        if let Some(left) = self.budgets.get_mut(&slot) {
-+            *left = left.saturating_sub(spent);
-+        }
-+        if let Some(left) = self.leader_budgets.get_mut(&leader) {
-+            *left = left.saturating_sub(spent);
-+        }
-+    }
-+
 +    fn prune(&mut self) {
 +        let Some(tip_height) = self.tip_height else {
 +            return;
@@ -9260,7 +7859,6 @@ index 0000000..82fe242
 +#[derive(Default)]
 +pub struct BmmView {
 +    state: Mutex<State>,
-+    changed: Condvar,
 +}
 +
 +/// The view that the runtime reads.
@@ -9307,70 +7905,73 @@ index 0000000..82fe242
 +        self.resolve(wait, |state| state.hash_at(height, floor))
 +    }
 +
-+    /// A leader does not wait. A replay waits within `REPLAY_WAIT` per slot
-+    /// and `LEADER_REPLAY_WAIT` per leader and epoch, because its own view
-+    /// can lag.
-+    fn resolve<T>(&self, wait: Wait, mut query: impl FnMut(&mut State) -> Found<T>) -> Lookup<T> {
++    fn resolve<T>(&self, wait: Wait, query: impl FnOnce(&mut State) -> Found<T>) -> Lookup<T> {
 +        let mut state = self.state.lock().unwrap();
-+        loop {
-+            let found = query(&mut state);
-+            let Wait::Replay {
-+                slot,
-+                leader,
-+                epoch,
-+            } = wait
-+            else {
-+                return match found {
-+                    Found::Ready(value) => Lookup::Ready(value),
-+                    Found::NotYet | Found::Backfill => Lookup::NotYet,
-+                    Found::Never => Lookup::Never,
-+                };
-+            };
-+            // A view that the enforcer does not update cannot say "never".
-+            let away = state.exit.is_some() && !state.healthy();
-+            let backfill = matches!(found, Found::Backfill) && state.backfilling();
-+            match found {
-+                Found::Ready(value) => return Lookup::Ready(value),
-+                Found::Never if !away => return Lookup::Never,
-+                _ if state.exiting() => return Lookup::NotYet,
-+                _ => (),
-+            }
-+            let paused = away || backfill;
-+            let step = if paused {
-+                WAIT_STEP
-+            } else {
-+                match state.budget(slot, (leader, epoch)) {
-+                    left if left.is_zero() => return Lookup::NotYet,
-+                    left => left.min(WAIT_STEP),
-+                }
-+            };
-+            let start = Instant::now();
-+            state = self.changed.wait_timeout(state, step).unwrap().0;
-+            if !paused {
-+                state.spend(slot, (leader, epoch), start.elapsed());
-+            }
++        let found = query(&mut state);
++        // A view that the enforcer does not update cannot say "never".
++        let away = wait == Wait::Replay && state.exit.is_some() && !state.healthy();
++        match found {
++            Found::Ready(value) => Lookup::Ready(value),
++            Found::Never if !away => Lookup::Never,
++            Found::Never | Found::NotYet | Found::Backfill => Lookup::NotYet,
 +        }
 +    }
 +
-+    /// Ties the view to a poller. From now on a replay waits while the
-+    /// enforcer is away, until `exit`.
++    /// The replay of `slot` asked a question that the view could not answer
++    /// yet.
++    pub fn note_not_ready(&self, slot: u64) {
++        self.state.lock().unwrap().not_ready.insert(slot);
++    }
++
++    /// Holds `slot` if its replay asked a question that the view could not
++    /// answer yet. True if it holds the slot.
++    pub fn hold_if_not_ready(&self, slot: u64) -> bool {
++        let mut state = self.state.lock().unwrap();
++        if !state.not_ready.remove(&slot) {
++            return false;
++        }
++        let generation = state.generation;
++        state.held.insert(slot, (Instant::now(), generation));
++        true
++    }
++
++    /// True while `slot` waits for a view change or the end of
++    /// `REPLAY_HOLD`.
++    pub fn is_held(&self, slot: u64) -> bool {
++        let mut state = self.state.lock().unwrap();
++        let Some(&(at, generation)) = state.held.get(&slot) else {
++            return false;
++        };
++        if generation == state.generation && at.elapsed() < REPLAY_HOLD {
++            return true;
++        }
++        state.held.remove(&slot);
++        false
++    }
++
++    /// Forgets the held slots below `root`.
++    pub fn prune_held(&self, root: u64) {
++        let mut state = self.state.lock().unwrap();
++        state.not_ready = state.not_ready.split_off(&root);
++        state.held = state.held.split_off(&root);
++    }
++
++    /// Ties the view to a poller. From now on a replay gets no "never" while
++    /// the enforcer is away.
 +    pub fn set_source(&self, exit: Arc<AtomicBool>) {
 +        self.state.lock().unwrap().exit = Some(exit);
 +    }
 +
-+    /// The poller failed to read the enforcer. A replay stops to use its
-+    /// budget at once.
++    /// The poller failed to read the enforcer.
 +    pub fn mark_failed(&self) {
 +        let mut state = self.state.lock().unwrap();
 +        state.synced_at = None;
-+        self.changed.notify_all();
 +    }
 +
 +    /// The poller read the enforcer.
 +    pub fn mark_synced(&self) {
 +        let mut state = self.state.lock().unwrap();
 +        state.synced_at = Some(Instant::now());
-+        self.changed.notify_all();
 +    }
 +
 +    /// Replaces the active chain from the lowest height in `blocks` upward.
@@ -9401,7 +8002,6 @@ index 0000000..82fe242
 +        }
 +        state.prune();
 +        state.generation = state.generation.wrapping_add(1);
-+        self.changed.notify_all();
 +    }
 +
 +    /// Adds older blocks below the lowest block that the view holds.
@@ -9411,7 +8011,6 @@ index 0000000..82fe242
 +        for (height, block) in blocks {
 +            if lowest.is_none_or(|lowest| *height < lowest) {
 +                state.active.insert(*height, block.clone());
-+                state.backfill_progress = Some(Instant::now());
 +            }
 +        }
 +        if let (Some(wanted), Some(new_lowest)) = (state.wanted_low, state.lowest())
@@ -9420,7 +8019,6 @@ index 0000000..82fe242
 +            state.wanted_low = None;
 +        }
 +        state.generation = state.generation.wrapping_add(1);
-+        self.changed.notify_all();
 +    }
 +
 +    /// The active block at `height`, if the view holds it.
@@ -9473,15 +8071,6 @@ index 0000000..82fe242
 +#[cfg(test)]
 +mod tests {
 +    use {super::*, std::sync::Arc};
-+
-+    /// A replay of `slot` by a leader of its own.
-+    fn replay(slot: u64) -> Wait {
-+        Wait::Replay {
-+            slot,
-+            leader: [slot as u8; 32],
-+            epoch: 0,
-+        }
-+    }
 +
 +    fn hash(byte: u8) -> BlockHash {
 +        [byte; 32]
@@ -10085,333 +8674,76 @@ index 0000000..82fe242
 +    }
 +
 +    #[test]
-+    fn a_replay_waits_until_the_block_is_deep_enough() {
-+        let view = Arc::new(BmmView::default());
++    fn a_replay_gets_not_yet_at_once_for_a_block_not_deep_enough() {
++        let view = BmmView::default();
 +        view.replace_from(&chain(100, 108, 0));
-+        let writer = Arc::clone(&view);
-+        let handle = std::thread::spawn(move || {
-+            std::thread::sleep(Duration::from_millis(50));
-+            writer.replace_from(&chain(109, 110, 0));
-+        });
++        let start = Instant::now();
 +        assert_eq!(
-+            view.answer(104, &hash(104), 6, 0, replay(1)),
-+            Lookup::Ready(Some([104; 32]))
++            view.answer(104, &hash(104), 6, 0, Wait::Replay),
++            Lookup::NotYet
 +        );
-+        handle.join().unwrap();
++        assert!(start.elapsed() < REPLAY_HOLD);
 +    }
 +
 +    #[test]
-+    fn a_replay_waits_for_a_reorg_to_the_named_block_within_the_slot_wait() {
-+        let view = Arc::new(BmmView::default());
++    fn a_replay_gets_never_only_while_the_enforcer_answers() {
++        let view = BmmView::default();
++        view.set_source(Arc::new(AtomicBool::new(false)));
 +        view.replace_from(&chain(100, 110, 0));
 +        view.mark_synced();
-+        let writer = Arc::clone(&view);
-+        let handle = std::thread::spawn(move || {
-+            std::thread::sleep(Duration::from_millis(100));
-+            writer.replace_from(&fork(104, 111, 50));
-+            writer.mark_synced();
-+        });
 +        assert_eq!(
-+            view.answer(104, &hash(104 + 50), 6, 0, replay(2)),
-+            Lookup::Ready(Some([104; 32]))
++            view.answer(98, &hash(98), 6, 99, Wait::Replay),
++            Lookup::Never
 +        );
-+        handle.join().unwrap();
-+        assert_eq!(view.answer(105, &hash(200), 6, 0, Wait::No), Lookup::NotYet);
-+        view.state
-+            .lock()
-+            .unwrap()
-+            .budgets
-+            .insert(9, Duration::from_millis(100));
-+        let start = Instant::now();
++        view.mark_failed();
 +        assert_eq!(
-+            view.answer(105, &hash(200), 6, 0, replay(9)),
++            view.answer(98, &hash(98), 6, 99, Wait::Replay),
 +            Lookup::NotYet
 +        );
-+        assert!(start.elapsed() < Duration::from_secs(1));
++        assert_eq!(view.answer(98, &hash(98), 6, 99, Wait::No), Lookup::Never);
 +    }
 +
 +    #[test]
-+    fn a_lagging_replay_waits_for_a_deep_reorg_to_the_named_block() {
-+        let view = Arc::new(BmmView::default());
-+        view.replace_from(&chain(90, 111, 0));
-+        view.mark_synced();
-+        let writer = Arc::clone(&view);
-+        let handle = std::thread::spawn(move || {
-+            std::thread::sleep(Duration::from_millis(200));
-+            writer.replace_from(&fork(104, 112, 50));
-+            writer.mark_synced();
-+        });
-+        let found = view.deep_block(104, &hash(104 + 50), 6, 104, replay(7));
-+        handle.join().unwrap();
-+        assert!(matches!(found, Lookup::Ready(_)));
-+    }
-+
-+    #[test]
-+    fn a_progressing_backfill_holds_a_replay_past_the_slot_wait() {
-+        let view = Arc::new(BmmView::default());
-+        view.replace_from(&chain(100, 120, 0));
-+        view.mark_synced();
-+        view.state
-+            .lock()
-+            .unwrap()
-+            .budgets
-+            .insert(10, Duration::ZERO);
-+        let writer = Arc::clone(&view);
-+        let handle = std::thread::spawn(move || {
-+            for low in (90..100).rev() {
-+                std::thread::sleep(Duration::from_millis(300));
-+                writer.extend_below(&chain(low, low, 0));
-+                writer.mark_synced();
-+            }
-+        });
-+        assert_eq!(
-+            view.answer(90, &hash(90), 6, 90, replay(10)),
-+            Lookup::Ready(Some([90; 32]))
-+        );
-+        handle.join().unwrap();
-+    }
-+
-+    #[test]
-+    fn an_outage_does_not_use_the_slot_wait() {
-+        let view = Arc::new(BmmView::default());
-+        view.set_source(Arc::new(AtomicBool::new(false)));
-+        view.replace_from(&chain(100, 108, 0));
-+        view.state
-+            .lock()
-+            .unwrap()
-+            .budgets
-+            .insert(12, Duration::from_millis(300));
-+        let writer = Arc::clone(&view);
-+        let handle = std::thread::spawn(move || {
-+            std::thread::sleep(Duration::from_millis(1500));
-+            writer.mark_synced();
-+            std::thread::sleep(Duration::from_millis(100));
-+            writer.replace_from(&chain(109, 110, 0));
-+            writer.mark_synced();
-+        });
-+        assert_eq!(
-+            view.answer(104, &hash(104), 6, 0, replay(12)),
-+            Lookup::Ready(Some([104; 32]))
-+        );
-+        handle.join().unwrap();
-+    }
-+
-+    #[test]
-+    fn a_failed_poll_stops_the_slot_wait_at_once() {
-+        let view = Arc::new(BmmView::default());
-+        view.set_source(Arc::new(AtomicBool::new(false)));
-+        view.replace_from(&chain(100, 108, 0));
-+        view.mark_synced();
-+        view.state
-+            .lock()
-+            .unwrap()
-+            .budgets
-+            .insert(13, Duration::from_millis(400));
-+        let writer = Arc::clone(&view);
-+        let handle = std::thread::spawn(move || {
-+            std::thread::sleep(Duration::from_millis(300));
-+            writer.mark_failed();
-+            std::thread::sleep(Duration::from_millis(1500));
-+            writer.replace_from(&chain(109, 110, 0));
-+            writer.mark_synced();
-+        });
-+        assert_eq!(
-+            view.answer(104, &hash(104), 6, 0, replay(13)),
-+            Lookup::Ready(Some([104; 32]))
-+        );
-+        handle.join().unwrap();
-+    }
-+
-+    #[test]
-+    fn a_stalled_backfill_takes_the_slot_wait() {
++    fn only_a_noted_slot_is_held() {
 +        let view = BmmView::default();
-+        view.replace_from(&chain(100, 120, 0));
-+        view.mark_synced();
-+        view.state
-+            .lock()
-+            .unwrap()
-+            .budgets
-+            .insert(11, Duration::ZERO);
-+        view.state.lock().unwrap().wanted_low = Some(80);
-+        view.state.lock().unwrap().backfill_progress =
-+            Instant::now().checked_sub(BACKFILL_STALL * 2);
-+        let start = Instant::now();
-+        assert_eq!(
-+            view.answer(90, &hash(90), 6, 90, replay(11)),
-+            Lookup::NotYet
-+        );
-+        assert!(start.elapsed() < Duration::from_secs(1));
++        assert!(!view.hold_if_not_ready(7));
++        assert!(!view.is_held(7));
++        view.note_not_ready(7);
++        assert!(view.hold_if_not_ready(7));
++        assert!(view.is_held(7));
++        assert!(!view.hold_if_not_ready(7));
 +    }
 +
 +    #[test]
-+    fn a_lagging_replay_waits_for_its_view_within_the_slot_wait() {
-+        let view = Arc::new(BmmView::default());
-+        view.replace_from(&chain(100, 105, 0));
-+        view.mark_synced();
-+        let writer = Arc::clone(&view);
-+        let handle = std::thread::spawn(move || {
-+            std::thread::sleep(Duration::from_millis(100));
-+            writer.replace_from(&chain(106, 116, 0));
-+            writer.mark_synced();
-+        });
-+        assert_eq!(
-+            view.answer(110, &hash(110), 6, 0, replay(7)),
-+            Lookup::Ready(Some([110; 32]))
-+        );
-+        handle.join().unwrap();
-+        assert_eq!(view.answer(300, &hash(44), 6, 0, Wait::No), Lookup::NotYet);
-+        view.state
-+            .lock()
-+            .unwrap()
-+            .budgets
-+            .insert(8, Duration::from_millis(100));
-+        let start = Instant::now();
-+        assert_eq!(view.answer(300, &hash(44), 6, 0, replay(8)), Lookup::NotYet);
-+        assert!(start.elapsed() < Duration::from_secs(1));
-+    }
-+
-+    #[test]
-+    fn the_slots_of_one_leader_in_an_epoch_share_one_wait() {
++    fn a_view_change_releases_a_held_slot() {
 +        let view = BmmView::default();
-+        view.replace_from(&chain(100, 110, 0));
-+        view.mark_synced();
-+        let leader = [9; 32];
-+        view.state
-+            .lock()
-+            .unwrap()
-+            .leader_budgets
-+            .insert((leader, 4), Duration::from_millis(200));
-+        let start = Instant::now();
-+        for slot in 20..25 {
-+            let wait = Wait::Replay {
-+                slot,
-+                leader,
-+                epoch: 4,
-+            };
-+            assert_eq!(view.answer(106, &hash(106), 6, 0, wait), Lookup::NotYet);
-+        }
-+        assert!(start.elapsed() < Duration::from_secs(1));
-+        let state = view.state.lock().unwrap();
-+        assert_eq!(
-+            state.leader_budgets.get(&(leader, 4)),
-+            Some(&Duration::ZERO)
-+        );
++        view.note_not_ready(7);
++        assert!(view.hold_if_not_ready(7));
++        view.replace_from(&chain(100, 101, 0));
++        assert!(!view.is_held(7));
++        assert!(!view.is_held(7));
 +    }
 +
 +    #[test]
-+    fn the_questions_of_one_slot_share_one_wait() {
++    fn a_held_slot_is_released_after_the_hold_time() {
 +        let view = BmmView::default();
-+        view.replace_from(&chain(100, 110, 0));
-+        view.mark_synced();
-+        view.state
-+            .lock()
-+            .unwrap()
-+            .budgets
-+            .insert(3, Duration::from_millis(200));
-+        let start = Instant::now();
-+        for _ in 0..5 {
-+            assert_eq!(
-+                view.answer(105, &hash(105), 6, 0, replay(3)),
-+                Lookup::NotYet
-+            );
-+        }
-+        assert!(start.elapsed() < Duration::from_secs(1));
-+    }
-+
-+    /// A view at tip 109 whose replay of `slot` has `leader_left` of the
-+    /// leader wait.
-+    fn view_with_leader_wait(slot: u64, leader_left: Duration) -> Arc<BmmView> {
-+        let view = Arc::new(BmmView::default());
-+        view.replace_from(&chain(100, 109, 0));
-+        view.mark_synced();
-+        view.state
-+            .lock()
-+            .unwrap()
-+            .leader_budgets
-+            .insert(([slot as u8; 32], 0), leader_left);
-+        view
++        view.note_not_ready(7);
++        assert!(view.hold_if_not_ready(7));
++        view.state.lock().unwrap().held.get_mut(&7).unwrap().0 -= REPLAY_HOLD;
++        assert!(!view.is_held(7));
 +    }
 +
 +    #[test]
-+    fn a_replay_waits_the_slot_wait_when_the_leader_has_more_left() {
-+        let leader_left = Duration::from_secs(5);
-+        let view = view_with_leader_wait(17, leader_left);
-+        view.state
-+            .lock()
-+            .unwrap()
-+            .budgets
-+            .insert(17, Duration::from_millis(400));
-+        let start = Instant::now();
-+        assert_eq!(
-+            view.answer(104, &hash(104), 6, 0, replay(17)),
-+            Lookup::NotYet
-+        );
-+        assert!(start.elapsed() >= Duration::from_millis(400));
-+        assert!(start.elapsed() < Duration::from_secs(1));
-+        let state = view.state.lock().unwrap();
-+        assert!(
-+            state
-+                .leader_budgets
-+                .get(&([17; 32], 0))
-+                .is_some_and(|left| *left < leader_left)
-+        );
-+        assert_eq!(state.budgets.get(&17), Some(&Duration::ZERO));
-+    }
-+
-+    #[test]
-+    fn a_block_one_past_the_view_fails_at_once_on_an_empty_leader_wait() {
-+        let view = view_with_leader_wait(18, Duration::ZERO);
-+        let start = Instant::now();
-+        assert_eq!(
-+            view.answer(104, &hash(104), 6, 0, replay(18)),
-+            Lookup::NotYet
-+        );
-+        assert_eq!(view.hash_at(110, 0, replay(18)), Lookup::NotYet);
-+        assert!(start.elapsed() < Duration::from_millis(500));
-+    }
-+
-+    #[test]
-+    fn a_replay_waits_while_the_enforcer_is_away() {
-+        let view = Arc::new(BmmView::default());
-+        let exit = Arc::new(AtomicBool::new(false));
-+        view.set_source(exit.clone());
-+        view.replace_from(&chain(100, 109, 0));
-+        view.state.lock().unwrap().budgets.insert(4, Duration::ZERO);
-+        let writer = Arc::clone(&view);
-+        let handle = std::thread::spawn(move || {
-+            std::thread::sleep(Duration::from_millis(1500));
-+            writer.replace_from(&chain(110, 110, 0));
-+            writer.mark_synced();
-+        });
-+        assert_eq!(
-+            view.answer(104, &hash(104), 6, 0, replay(4)),
-+            Lookup::Ready(Some([104; 32]))
-+        );
-+        handle.join().unwrap();
-+        view.state.lock().unwrap().synced_at = None;
-+        exit.store(true, Ordering::Relaxed);
-+        assert_eq!(
-+            view.answer(105, &hash(105), 7, 0, replay(5)),
-+            Lookup::NotYet
-+        );
-+    }
-+
-+    #[test]
-+    fn a_stale_view_waits_and_does_not_say_never() {
-+        let view = Arc::new(BmmView::default());
-+        view.set_source(Arc::new(AtomicBool::new(false)));
-+        view.replace_from(&chain(100, 105, 0));
-+        let writer = Arc::clone(&view);
-+        let handle = std::thread::spawn(move || {
-+            std::thread::sleep(Duration::from_millis(1200));
-+            writer.replace_from(&chain(106, 116, 0));
-+            writer.mark_synced();
-+        });
-+        assert_eq!(
-+            view.answer(110, &hash(110), 6, 0, replay(6)),
-+            Lookup::Ready(Some([110; 32]))
-+        );
-+        handle.join().unwrap();
++    fn pruning_forgets_the_slots_below_the_root() {
++        let view = BmmView::default();
++        view.note_not_ready(5);
++        view.note_not_ready(9);
++        assert!(view.hold_if_not_ready(5));
++        view.prune_held(8);
++        assert!(!view.is_held(5));
++        assert!(view.hold_if_not_ready(9));
++        view.prune_held(10);
++        assert!(!view.is_held(9));
 +    }
 +
 +    #[test]
@@ -10442,7 +8774,6 @@ index 0000000..82fe242
 +            sidechain_slot: 8,
 +            confirmations: 6,
 +            root_depth: 2,
-+            fallback_blocks: 12,
 +        };
 +        assert_eq!(ChainParams::read(&params.to_data()), Some(params));
 +        let mut bad = params.to_data();
@@ -12031,7 +10362,7 @@ index 0000000..e945047
 +    }
 +}
 diff --git a/svm/src/account_loader.rs b/svm/src/account_loader.rs
-index e06d6d1..21e74a6 100644
+index e06d6d1..e8fca64 100644
 --- a/svm/src/account_loader.rs
 +++ b/svm/src/account_loader.rs
 @@ -88,6 +88,10 @@ pub(crate) enum TransactionLoadResult {
@@ -12053,7 +10384,7 @@ index e06d6d1..21e74a6 100644
          }
      }
  }
-@@ -112,8 +117,54 @@ impl CheckedTransactionDetails {
+@@ -112,8 +117,39 @@ impl CheckedTransactionDetails {
          Self {
              nonce_address,
              compute_budget_and_limits,
@@ -12067,24 +10398,9 @@ index e06d6d1..21e74a6 100644
 +        self
 +    }
 +
-+    /// Drops the signature fee. The priority fee stays.
-+    pub fn without_signature_fee(mut self) -> Self {
-+        let prioritization_fee = self
-+            .compute_budget_and_limits
-+            .fee_details
-+            .prioritization_fee();
-+        self.compute_budget_and_limits.fee_details = FeeDetails::new(0, prioritization_fee);
-+        self
-+    }
-+
 +    /// The account that the runtime built for this tx.
 +    pub fn runtime_account(&self) -> Option<&(Pubkey, AccountSharedData)> {
 +        self.runtime_account.as_ref()
-+    }
-+
-+    /// The fees that the payer pays.
-+    pub fn fee_details(&self) -> FeeDetails {
-+        self.compute_budget_and_limits.fee_details
 +    }
 +}
 +
@@ -12108,7 +10424,7 @@ index e06d6d1..21e74a6 100644
  }
  
  #[derive(PartialEq, Eq, Debug, Clone)]
-@@ -761,6 +812,50 @@ mod tests {
+@@ -761,6 +797,50 @@ mod tests {
          },
      };
  
@@ -12251,23 +10567,8 @@ index 37e0d93..70c8688 100644
      .arg(
          Arg::with_name("no_os_network_limits_test")
              .hidden(hidden_unless_forced())
-diff --git a/validator/src/commands/run/args/tpu_config.rs b/validator/src/commands/run/args/tpu_config.rs
-index 52e2c77..1cbfe90 100644
---- a/validator/src/commands/run/args/tpu_config.rs
-+++ b/validator/src/commands/run/args/tpu_config.rs
-@@ -83,7 +83,9 @@ pub(crate) fn new_config(
-     };
- 
-     Ok(ValidatorTpuConfig {
--        vote_use_quic: false,
-+        // sol-drivechain: a node binds only the QUIC tpu vote port, so a tower vote over UDP never
-+        // lands.
-+        vote_use_quic: true,
-         tpu_quic_server_config,
-         tpu_fwd_quic_server_config,
-         vote_quic_server_config,
 diff --git a/validator/src/commands/run/execute.rs b/validator/src/commands/run/execute.rs
-index cdad3b5..62a6a85 100644
+index cdad3b5..a34144e 100644
 --- a/validator/src/commands/run/execute.rs
 +++ b/validator/src/commands/run/execute.rs
 @@ -68,7 +68,7 @@ use {
@@ -12322,7 +10623,7 @@ index cdad3b5..62a6a85 100644
      let start_progress = Arc::new(RwLock::new(ValidatorStartProgress::default()));
      let admin_service_post_init = Arc::new(RwLock::new(None));
      let (rpc_to_plugin_manager_sender, rpc_to_plugin_manager_receiver) =
-@@ -749,6 +769,17 @@ pub fn execute(
+@@ -749,6 +769,16 @@ pub fn execute(
          return Ok(());
      }
  
@@ -12331,7 +10632,6 @@ index cdad3b5..62a6a85 100644
 +        info!("BMM values from the genesis: {params:?}");
 +        sol_drivechain_bmm::fork_choice::set_params(sol_drivechain_bmm::fork_choice::Params {
 +            root_depth: params.root_depth,
-+            fallback_blocks: params.fallback_blocks,
 +        });
 +        sol_drivechain_bmm::start_poller(enforcer_url, params.sidechain_slot, exit.clone())
 +            .map_err(|error| format!("cannot start the BMM poller: {error}"))?;
@@ -12340,7 +10640,7 @@ index cdad3b5..62a6a85 100644
      // Bootstrap code above pushes a contact-info with more recent timestamp to
      // gossip. If the node is staked the contact-info lingers in gossip causing
      // false duplicate nodes error.
-@@ -756,6 +787,7 @@ pub fn execute(
+@@ -756,6 +786,7 @@ pub fn execute(
      // the one pushed by bootstrap.
      node.info.hot_swap_pubkey(identity_keypair.pubkey());
  
@@ -12348,7 +10648,7 @@ index cdad3b5..62a6a85 100644
      let validator = Validator::new_with_exit(
          node,
          identity_keypair,
-@@ -774,6 +806,28 @@ pub fn execute(
+@@ -774,6 +805,28 @@ pub fn execute(
      )
      .map_err(|err| format!("{err:?}"))?;
  
@@ -12377,7 +10677,7 @@ index cdad3b5..62a6a85 100644
      if let Some(filename) = init_complete_file {
          File::create(filename).map_err(|err| format!("unable to create {filename}: {err}"))?;
      }
-@@ -785,6 +839,70 @@ pub fn execute(
+@@ -785,6 +838,70 @@ pub fn execute(
      Ok(())
  }
  
