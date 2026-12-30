@@ -394,7 +394,10 @@ An existing chain cannot change the value.
   checkpoint at K or more eCash confirmations. The RPC `finalized` commitment
   never passes it.
 - **Fallback.** After L eCash blocks without a checkpoint, the stake votes
-  move the root. Only the first checkpoint of each bank at or above the root
+  move the root. They move it only up to the highest bank of the moment
+  when the node saw the tip two blocks before the current tip. A bid names a
+  bank from after the tip before it, so its checkpoint still finds the bank
+  above the root when the block comes. Only the first checkpoint of each bank at or above the root
   counts for L, so repeated commitments to the root bank do not stop the
   fallback. `finalized` stays at the last BMM root. Each read at
   `finalized` then fails, because the node no longer holds the state of

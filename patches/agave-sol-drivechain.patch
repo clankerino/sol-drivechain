@@ -310,10 +310,10 @@ index 0d4a055..4c53368 100644
          let max_validators = 2;
 diff --git a/core/src/bmm_fork_choice.rs b/core/src/bmm_fork_choice.rs
 new file mode 100644
-index 0000000..7af5fd0
+index 0000000..91a01fa
 --- /dev/null
 +++ b/core/src/bmm_fork_choice.rs
-@@ -0,0 +1,518 @@
+@@ -0,0 +1,526 @@
 +//! sol-drivechain: BMM checkpoints select the fork and move the root. The
 +//! decision logic is in `sol_drivechain_bmm::fork_choice`. This module feeds it
 +//! the bank forks, the deposit credits of each bank, and the eCash view, and
@@ -325,7 +325,7 @@ index 0000000..7af5fd0
 +        BMM_BLOCKS_ID, BlockHash, Credits, RecordedBlock, checkpoints,
 +        fork_choice::{
 +            self, BankHash, Base, BelowRoot, Checkpoint, Choice, Deposits, ForkBank, Rejection,
-+            Restart, Saved,
++            Restart, Saved, TipSlots,
 +        },
 +        pairs::{PAIR_WINDOW, pairs},
 +        recorded_blocks, view,
@@ -363,6 +363,7 @@ index 0000000..7af5fd0
 +    rejected: HashSet<(u64, BankHash)>,
 +    ancestors: Vec<RecordedBlock>,
 +    credited_tip: u64,
++    tip_slots: TipSlots,
 +}
 +
 +impl BmmForkChoice {
@@ -431,6 +432,7 @@ index 0000000..7af5fd0
 +            rejected: HashSet::new(),
 +            ancestors: Vec::new(),
 +            credited_tip: 0,
++            tip_slots: TipSlots::default(),
 +        })
 +    }
 +
@@ -458,6 +460,7 @@ index 0000000..7af5fd0
 +        let Some((tip_height, checkpoints, unmatched)) = checkpoints() else {
 +            return Ok(());
 +        };
++        self.tip_slots.note(tip_height, highest);
 +        let recent = tip_height.saturating_sub(fork_choice::params().fallback_blocks);
 +        for height in unmatched
 +            .iter()
@@ -596,10 +599,15 @@ index 0000000..7af5fd0
 +        deposits
 +    }
 +
-+    /// True when the stake votes move the root, because no checkpoint came for
-+    /// the fallback span.
-+    pub(crate) fn tower_roots(&self) -> bool {
-+        self.choice.fallback
++    /// The highest slot that the stake votes can root. `None` when only BMM
++    /// checkpoints move the root. In a fallback the root stays behind the
++    /// banks that the bids of the last tips name, so a late checkpoint
++    /// still counts.
++    pub(crate) fn tower_root_cap(&self) -> Option<Slot> {
++        self.choice
++            .fallback
++            .then(|| self.tip_slots.fallback_root_cap())
++            .flatten()
 +    }
 +
 +    /// The bank to build on and vote on: the heaviest bank under the BMM
@@ -930,7 +938,7 @@ index 5180157..7eafc97 100644
  pub mod cluster_slots_service;
  pub mod commitment_service;
 diff --git a/core/src/replay_stage.rs b/core/src/replay_stage.rs
-index c5a5f4d..637f10c 100644
+index c5a5f4d..b21594b 100644
 --- a/core/src/replay_stage.rs
 +++ b/core/src/replay_stage.rs
 @@ -4,6 +4,7 @@ use {
@@ -1011,11 +1019,13 @@ index c5a5f4d..637f10c 100644
                      select_vote_and_reset_forks_time.stop();
  
                      if vote_bank.is_none() {
-@@ -1347,8 +1393,31 @@ impl ReplayStage {
+@@ -1347,8 +1393,33 @@ impl ReplayStage {
                              wait_to_vote_slot,
                              migration_status.as_ref(),
                              &mut tbft_structs,
-+                            bmm_choice.as_ref().is_none_or(BmmForkChoice::tower_roots),
++                            bmm_choice
++                                .as_ref()
++                                .map_or(Some(Slot::MAX), BmmForkChoice::tower_root_cap),
                          );
                      }
 +                    if let Some(bmm) = bmm_choice.as_mut()
@@ -1043,7 +1053,7 @@ index c5a5f4d..637f10c 100644
                      voting_time.stop();
  
                      let mut reset_bank_time = Measure::start("reset_bank");
-@@ -1433,6 +1502,21 @@ impl ReplayStage {
+@@ -1433,6 +1504,21 @@ impl ReplayStage {
                                  last_reset_bank_descendants = vec![];
                              }
  
@@ -1065,7 +1075,7 @@ index c5a5f4d..637f10c 100644
                              if let Some(last_voted_slot) = tower.last_voted_slot() {
                                  // If the current heaviest bank is not a descendant of the last voted slot,
                                  // there must be a partition
-@@ -2038,6 +2122,13 @@ impl ReplayStage {
+@@ -2038,6 +2124,13 @@ impl ReplayStage {
          // confirmed, what happens then? Should probably keep track of dumped list and skip things
          // in `duplicate_slots_to_repair` that have already been dumped. Add test.
          duplicate_slots_to_repair.retain(|duplicate_slot, correct_hash| {
@@ -1079,7 +1089,7 @@ index c5a5f4d..637f10c 100644
              // Should not dump duplicate slots if there is currently a poh bank building
              // on top of that slot, as BankingStage might still be referencing/touching that state
              // concurrently.
-@@ -2911,7 +3002,11 @@ impl ReplayStage {
+@@ -2911,7 +3004,11 @@ impl ReplayStage {
                  ("leader", next_leader_id.to_string(), String),
              );
  
@@ -1092,11 +1102,11 @@ index c5a5f4d..637f10c 100644
                  let latest_unconfirmed_leader_slot = progress_map
                      .get_latest_leader_slot_must_exist(parent_slot)
                      .expect(
-@@ -3047,16 +3142,21 @@ impl ReplayStage {
+@@ -3047,16 +3144,33 @@ impl ReplayStage {
          wait_to_vote_slot: Option<Slot>,
          migration_status: &MigrationStatus,
          tbft_structs: &mut TowerBFTStructures,
-+        tower_roots: bool,
++        tower_root_cap: Option<Slot>,
      ) {
          assert!(!migration_status.is_alpenglow_enabled());
          if bank.is_empty() {
@@ -1113,12 +1123,24 @@ index c5a5f4d..637f10c 100644
 +                // We do not root during the migration - post genesis rooting is handled by votor
 +                migration_status.should_report_commitment_or_root(*root)
 +            })
-+            // sol-drivechain: BMM checkpoints move the root, except in a fallback.
-+            .filter(|_| tower_roots);
++            // sol-drivechain: BMM checkpoints move the root. In a fallback the
++            // stake votes move it up to the cap.
++            .and_then(|root| {
++                let cap = tower_root_cap?;
++                if root <= cap {
++                    return Some(root);
++                }
++                let current = bank_forks.read().unwrap().root();
++                bank.ancestors
++                    .keys()
++                    .into_iter()
++                    .filter(|slot| *slot <= cap && *slot > current)
++                    .max()
++            });
  
          if let Some(new_root) = new_root {
              let highest_super_majority_root = Some(
-@@ -4955,6 +5055,88 @@ impl ReplayStage {
+@@ -4955,6 +5069,88 @@ impl ReplayStage {
          duplicate_confirmed_forks
      }
  
@@ -5284,10 +5306,10 @@ index 0000000..248a0d1
 +}
 diff --git a/sol-drivechain-bmm/src/fork_choice.rs b/sol-drivechain-bmm/src/fork_choice.rs
 new file mode 100644
-index 0000000..4ba39d4
+index 0000000..a5bca95
 --- /dev/null
 +++ b/sol-drivechain-bmm/src/fork_choice.rs
-@@ -0,0 +1,2742 @@
+@@ -0,0 +1,2798 @@
 +//! BMM fork choice. eCash checkpoints select the Solana branch, and they move
 +//! the Solana root.
 +//!
@@ -5810,6 +5832,36 @@ index 0000000..4ba39d4
 +    pending
 +        .iter()
 +        .any(|height| tip_height.saturating_sub(*height) < params.fallback_blocks)
++}
++
++/// The tips that a fallback root waits behind. A bid for the next eCash block
++/// names a bank from after the tip before it, so the root stays below that
++/// bank until the block after the bid comes.
++const FALLBACK_TIPS: usize = 3;
++
++/// The highest frozen slot when this node first saw each of the last eCash
++/// tips, oldest first.
++#[derive(Clone, Debug, Default, PartialEq, Eq)]
++pub struct TipSlots(Vec<(u64, Slot)>);
++
++impl TipSlots {
++    /// Takes the highest frozen slot when the tip changes.
++    pub fn note(&mut self, tip_height: u64, highest: Slot) {
++        if self.0.last().is_some_and(|(height, _)| *height == tip_height) {
++            return;
++        }
++        self.0.push((tip_height, highest));
++        let drop = self.0.len().saturating_sub(FALLBACK_TIPS);
++        self.0.drain(..drop);
++    }
++
++    /// The highest slot that the stake votes can root in a fallback. `None`
++    /// until this node saw enough tips.
++    pub fn fallback_root_cap(&self) -> Option<Slot> {
++        (self.0.len() == FALLBACK_TIPS)
++            .then(|| self.0.first().map(|(_, slot)| *slot))
++            .flatten()
++    }
 +}
 +
 +/// A request to restart from a snapshot at or below `anchor.slot`.
@@ -6380,6 +6432,32 @@ index 0000000..4ba39d4
 +#[cfg(test)]
 +mod tests {
 +    use super::*;
++
++    #[test]
++    fn a_fallback_root_waits_two_tips_behind_the_tip() {
++        let mut tips = TipSlots::default();
++        tips.note(100, 10);
++        tips.note(100, 20);
++        tips.note(101, 30);
++        assert_eq!(tips.fallback_root_cap(), None);
++        tips.note(102, 40);
++        assert_eq!(tips.fallback_root_cap(), Some(10));
++        tips.note(103, 50);
++        assert_eq!(tips.fallback_root_cap(), Some(30));
++    }
++
++    #[test]
++    fn a_bid_bank_stays_above_the_fallback_root_until_the_block_after_the_bid() {
++        let mut tips = TipSlots::default();
++        tips.note(100, 10);
++        tips.note(101, 20);
++        // The bid for 102 names a bank from after tip 101 came.
++        let bid_bank = 25;
++        tips.note(102, 30);
++        assert!(tips.fallback_root_cap().is_some_and(|cap| cap < bid_bank));
++        tips.note(103, 40);
++        assert!(tips.fallback_root_cap().is_some_and(|cap| cap < bid_bank));
++    }
 +
 +    const PARAMS: Params = Params {
 +        root_depth: 2,

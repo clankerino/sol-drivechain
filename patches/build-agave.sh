@@ -24,7 +24,8 @@
 #    flags `--bmm-sidechain-slot`, `--bmm-confirmations`, `--bmm-root-depth`,
 #    and `--bmm-fallback-blocks`.
 # 7. BMM checkpoints select the fork and move the root. After L eCash blocks
-#    without a commitment, the stake votes move the root. A checkpoint counts
+#    without a commitment, the stake votes move the root, but only up to the
+#    highest bank when the tip two blocks back came. A checkpoint counts
 #    for the fork choice only after this node replayed its bank. A branch that
 #    splits behind the root and holds more checkpoints, also for banks that
 #    this node does not hold, stops the validator with exit code 75, and the
