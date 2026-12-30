@@ -316,7 +316,7 @@ only makes blocks.
 | Part | What it does |
 |---|---|
 | Treasury | Every fee goes to the treasury, not to the leader. |
-| Vote fee | A simple vote with one TowerSync or UpdateVoteState instruction pays no signature fee only when its vote account holds at least 0.1% of the epoch stake and its authorized voter signs it. Such a vote lands only when it succeeds, and a block that holds a free vote that fails is dead. Every other tx pays. Alpenglow stays off, so votes are txs. |
+| Votor | Alpenglow runs as upstream. Its votes are BLS messages, not txs, so they pay no fee. The Votor root is the RPC `confirmed` commitment. |
 | `sol-drivechain-bmm` | A view of the active eCash chain, filled from the local enforcer. |
 | Settle check | For each tx with a top-level `settle_bmm(H, M, S)`, the bank asks the view. It passes only when M is the active block at H. A leader needs N + 2 blocks on top, and replay needs N. |
 | Credit check | For each tx with a top-level `credit_deposits(H, M, ...)`, the bank asks the view for the deposits of M, after D confirmations. A leader needs two more. |
@@ -325,20 +325,21 @@ only makes blocks.
 | Block record | The runtime writes the last block of each 32 slots and its credits into `BmmB1ocks…`. |
 | Pairs | `bmmPublishPairs` and `bmmGetPairs` on the RPC, the `bmm-pairs` file, and the push to and the pull from the staked peers. |
 | Kept answers | The `bmm-answers` file keeps the answer of each settle and credit that the node ran. |
-| Fork choice | Checkpoints select the branch and move the root. A checkpoint counts for the fork choice only after this node replayed its bank. A checkpoint for a bank that this node does not hold counts only for a restart, and the replay after the restart decides. The RPC `finalized` commitment is the newest root that BMM moved. |
-| Values | The genesis account `BmmParams…` holds the sidechain slot, N, K, and L. No tx can write it. |
-| Flags | `--bmm-enforcer-url` on the validator. `--bmm-sidechain-slot`, `--bmm-confirmations`, `--bmm-root-depth`, and `--bmm-fallback-blocks` on `solana-genesis`. |
+| Fork choice | Checkpoints select the branch and move the root, but only to a bank that Votor finalized. A checkpoint counts for the fork choice only after this node replayed its bank. A checkpoint for a bank that this node does not hold counts only for a restart, and the replay after the restart decides. The RPC `finalized` commitment is the newest root that BMM moved. |
+| Values | The genesis account `BmmParams…` holds the sidechain slot, N, and K. No tx can write it. |
+| Flags | `--bmm-enforcer-url` on the validator. `--bmm-sidechain-slot`, `--bmm-confirmations`, and `--bmm-root-depth` on `solana-genesis`. |
 
 A settle or a credit that the bridge refuses from its config alone runs at
 once, fails, and pays its fee. A leader drops a "not ready" settle or credit,
 and the daemon sends it again in its next round, 2 seconds later. When the
 local preflight passes but the view of the leader lags, the send waits until
-its blockhash expires, about one minute, before the next try. On replay,
-the questions of one slot wait 10 seconds in all for a late eCash block, and
-then the block is dead. The slots of one leader in one epoch wait 60 seconds
-in all. While the enforcer does not answer, the replay waits and marks no
-block dead. A leader needs two more blocks than replay, so a node that is up
-to two blocks behind its leader never waits.
+its blockhash expires, about one minute, before the next try. A replay does
+not wait for a late eCash block, because a wait passes the 400 ms skip
+timeout of Votor. The node clears the slot and replays it again after the
+next change of its view, or after one second. Until then, Votor can vote to
+skip the slot. While the enforcer does not answer, the view says "never" for
+no block, so no block is dead. A leader needs two more blocks than replay, so
+a node that is up to two blocks behind its leader replays at once.
 
 A replay of a slot of the ledger at the start takes the answer from
 `bmm-answers`, not from the enforcer, when this node ran that block before. An eCash reorg deeper than N or D after that run can remove the eCash
@@ -365,16 +366,15 @@ payout.
 | lag | `deposit_lag` in the bridge config, from the genesis | 18 | 36 | A checkpoint at eCash height H counts only when its bank credited every deposit through H - lag. It also bounds how old a checkpoint bank can be, so the root lags at most lag + D + K blocks. |
 | N | `BmmParams` in the genesis, and `bmm --confirmations` | 6 | 6 | A leader takes a settle with N + 2 eCash blocks on top, and replay with N. |
 | K | `BmmParams` in the genesis | 2 | 3 | A checkpoint becomes the root after K eCash confirmations. |
-| L | `BmmParams` in the genesis | 6 | 12 | After L eCash blocks without a checkpoint, the stake votes move the root. |
 | epoch | `slots_per_epoch` in the genesis | 432000 | 432000 | A node drops each block more than half an epoch above its root. |
 
 `genesis/depths.sh` holds this table. `build-genesis.sh` reads `NETWORK`
 and takes its values. A value in the
 environment wins: `DEPOSIT_CONFIRMATIONS`, `DEPOSIT_LAG`, `BMM_CONFIRMATIONS`,
-`BMM_ROOT_DEPTH`, `BMM_FALLBACK_BLOCKS`. Alphanet, mainnet, testnet, and
+`BMM_ROOT_DEPTH`. Alphanet, mainnet, testnet, and
 signet have no values here, so the scripts ask for each one.
 `build-genesis.sh` writes D and the lag into the bridge config, and the
-sidechain slot (`SIDECHAIN_SLOT`), N, K, and L into `BmmParams`. Every
+sidechain slot (`SIDECHAIN_SLOT`), N, and K into `BmmParams`. Every
 validator reads the same genesis, so every validator uses the same values.
 
 `build-genesis.sh` sets 432000 slots per epoch (`SLOTS_PER_EPOCH`), about 2
@@ -387,37 +387,25 @@ An existing chain cannot change the value.
 
 ## Finality
 
-- **Confirmed** comes in seconds. The stake votes give it, as on any Solana
-  chain. A branch with more checkpoints can still replace it, so a payment
-  waits for `finalized`.
+- **Confirmed** comes in about one second. It is the Votor root: the newest
+  block with a Finalize certificate of the stake. A bid commits only to such a
+  block. A payment waits for `finalized`, because eCash has the last word.
 - **Finalized** is the BMM root: the newest block on the chosen branch with a
   checkpoint at K or more eCash confirmations. The RPC `finalized` commitment
-  never passes it.
-- **Fallback.** After L eCash blocks without a checkpoint, the stake votes
-  move the root. Only the first checkpoint of each bank at or above the root
-  counts for L, so repeated commitments to the root bank do not stop the
-  fallback. `finalized` stays at the last BMM root. Each read at
-  `finalized` then fails, because the node no longer holds the state of
-  that slot. When checkpoints come back and name another branch, BMM still
-  overrules the stake roots with a restart. After a restart, neither the stake
-  votes nor the checkpoints move the root until the banks of the BMM branch
-  arrive, or until the next eCash block after the first tip that the node
-  sees. A hold that ends without its banks blocks a new hold for one block, so
-  fake pairs cannot keep the root still. A checkpoint for a bank that the hold
-  waits for causes no second restart. A late branch waits for the
-  next checkpoint and its restart. A checkpoint for a bank that
-  this node does not hold never stops the fallback.
+  never passes it, and it never passes `confirmed`. Deposit credits and
+  withdrawals go to eCash only from this state.
+- **Conflict.** When the checkpoints select a bank that is not on the Votor
+  chain, the root stays and the node logs an error. Restart the node from a
+  snapshot at or below its root.
 - **Join.** A node that starts from a snapshot shows no `finalized` block
   until it moves its root to a BMM checkpoint itself. A tie never moves the
   root.
 
 A conflict above the root is a normal fork switch. A branch that splits behind
-the root wins only after an eCash reorg deeper than K, after a fallback root,
-or after this node rooted its own checkpoint while it did not have the branch
+the root wins only after an eCash reorg deeper than K, or after this node rooted its own checkpoint while it did not have the branch
 with more checkpoints. Then the validator stops with exit code 75. The next
 start loads a snapshot at or below the newest valid anchor below the root,
-removes the newer roots and the
-tower, and replays the winning branch. systemd starts the validator again, and
+removes the newer roots, and replays the winning branch. systemd starts the validator again, and
 no operator acts. A node without a saved anchor, for example after a snapshot
 join, takes each checkpoint in the block record of its root as an anchor.
 Without one, it restarts from the root of its first start: the genesis or the
@@ -429,8 +417,7 @@ chain. `run-validator.sh` keeps ten full snapshots, 25000 slots
 apart, about 28 hours.
 
 A later checkpoint for the bank of an anchor out of the block record does not
-count, and it does not stop the fallback. The node cannot check the credits of
-that bank.
+count. The node cannot check the credits of that bank.
 
 eCash does not reorg deeper than D, so a credited deposit stays on the active
 chain. Rule 3 still refuses a checkpoint whose bank credited a dropped block.
@@ -584,6 +571,8 @@ own Solana chain, then it claims a slot, pegs in, and pegs out. Last, a second
 validator joins, and a BMM loop bids until a win settles and pays the
 treasury. More stages prove the hard cases:
 
+- Votor moves `confirmed` by about one slot each second, and only a BMM
+  checkpoint moves `finalized`, which never passes `confirmed`.
 - A settle for a block that is not N + 2 deep never lands.
 - A settle for a block that a reorg dropped never lands.
 - The loop settles the new block at that height after the reorg.
@@ -598,12 +587,6 @@ treasury. More stages prove the hard cases:
   migrates into a new genesis.
   The balances, the withdrawal record, and the cursor carry over, the new
   chain credits a new deposit, and eCash pays the migrated withdrawal.
-
-`scripts/regtest-bmm-fork.sh` proves the fork choice with two staked
-validators in network namespaces: the root, a switch, a pending checkpoint, a
-tie, the fallback and its restart, a restart from disk, a commitment without a
-pair, a withheld pair, a censoring stake majority, and a node that rooted its
-own checkpoint on the losing branch.
 
 It never touches a chain that already runs on the host.
 

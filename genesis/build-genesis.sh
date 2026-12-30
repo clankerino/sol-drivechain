@@ -46,8 +46,9 @@ MEMO_ID=MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr
 CPMM_ID=CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C
 
 # SIMD-0357 burns a Validator Admission Ticket from every staked vote account
-# at each epoch. That destroys money outside the peg, so the genesis switches
-# it off. It only runs when `alpenglow` is also active, and that stays off too.
+# at each epoch under Alpenglow. That destroys money outside the peg, so the
+# patched runtime burns zero and asks for no reserve, and the genesis also
+# switches the feature off.
 VAT_FEATURE="${VAT_FEATURE:-VAT9huvhPjRN9cyrPytq9rwvEJ3J4ADtjdncgZRyANJ}"
 # The oracle seals the bundles, marks them paid, and pays the fees of the
 # credit loop until a deposit funds it.
@@ -57,8 +58,7 @@ ORACLE_LAMPORTS="${ORACLE_LAMPORTS:-10000000}"
 # counts the deposits up to it as credited, so it is the eCash tip at the
 # start. D is the eCash confirmations before a credit. A checkpoint at eCash
 # height H counts only when its bank credited every deposit through H minus
-# DEPOSIT_LAG. NETWORK selects both. K and L are validator flags in
-# run-validator.sh.
+# DEPOSIT_LAG. NETWORK selects both.
 ECASH_START_HEIGHT="${ECASH_START_HEIGHT:-}"
 # A validator leads only up to one epoch after its root, and a BMM root comes
 # 30 to 120 minutes after its block. The development default of 8192 slots is
@@ -91,9 +91,8 @@ VOTE_LAMPORTS=$(((128 + 3762) * LAMPORTS_PER_BYTE_YEAR))
 LAMPORTS_PER_SIGNATURE="${LAMPORTS_PER_SIGNATURE:-10}"
 
 network_depths
-require_depths DEPOSIT_CONFIRMATIONS DEPOSIT_LAG BMM_CONFIRMATIONS BMM_ROOT_DEPTH \
-  BMM_FALLBACK_BLOCKS
-# The genesis holds the slot, N, K, and L, so every validator uses the same.
+require_depths DEPOSIT_CONFIRMATIONS DEPOSIT_LAG BMM_CONFIRMATIONS BMM_ROOT_DEPTH
+# The genesis holds the slot, N, and K, so every validator uses the same.
 SIDECHAIN_SLOT="${SIDECHAIN_SLOT:-8}"
 
 if [ -z "$LEDGER" ]; then
@@ -146,6 +145,9 @@ done
 PROGRAM_ID="$(cat "$KEYS/bridge-program.pubkey")"
 IDENTITY="$("$SOLANA_KEYGEN" pubkey "$KEYS/validator-identity.json")"
 FAUCET="$("$SOLANA_KEYGEN" pubkey "$KEYS/faucet.json")"
+# Votor signs with a BLS key that it derives from the authorized voter, which
+# is the identity in this genesis.
+IDENTITY_BLS="$("$SOLANA_KEYGEN" bls_pubkey "$KEYS/validator-identity.json")"
 
 DEX_FLAGS=()
 DEX_ARGS=()
@@ -209,6 +211,7 @@ mkdir -p "$LEDGER"
     "$IDENTITY" \
     "$("$SOLANA_KEYGEN" pubkey "$KEYS/validator-vote.json")" \
     "$("$SOLANA_KEYGEN" pubkey "$KEYS/validator-stake.json")" \
+  --bootstrap-validator-bls-pubkey "$IDENTITY_BLS" \
   --bootstrap-validator-lamports "$BOOTSTRAP_LAMPORTS" \
   --bootstrap-validator-stake-lamports "$STAKE_LAMPORTS" \
   ${FAUCET_FLAGS[@]+"${FAUCET_FLAGS[@]}"} \
@@ -221,7 +224,6 @@ mkdir -p "$LEDGER"
   --bmm-sidechain-slot "$SIDECHAIN_SLOT" \
   --bmm-confirmations "$BMM_CONFIRMATIONS" \
   --bmm-root-depth "$BMM_ROOT_DEPTH" \
-  --bmm-fallback-blocks "$BMM_FALLBACK_BLOCKS" \
   --primordial-accounts-file "$REPO/genesis/primordial.yaml" \
   --bpf-program "$PROGRAM_ID" "$LOADER" "$PROGRAM_SO" \
   ${DEX_FLAGS[@]+"${DEX_FLAGS[@]}"}
