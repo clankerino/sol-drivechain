@@ -310,10 +310,10 @@ index 0d4a055..4c53368 100644
          let max_validators = 2;
 diff --git a/core/src/bmm_fork_choice.rs b/core/src/bmm_fork_choice.rs
 new file mode 100644
-index 0000000..91a01fa
+index 0000000..38bd43e
 --- /dev/null
 +++ b/core/src/bmm_fork_choice.rs
-@@ -0,0 +1,526 @@
+@@ -0,0 +1,528 @@
 +//! sol-drivechain: BMM checkpoints select the fork and move the root. The
 +//! decision logic is in `sol_drivechain_bmm::fork_choice`. This module feeds it
 +//! the bank forks, the deposit credits of each bank, and the eCash view, and
@@ -364,6 +364,7 @@ index 0000000..91a01fa
 +    ancestors: Vec<RecordedBlock>,
 +    credited_tip: u64,
 +    tip_slots: TipSlots,
++    highest: Slot,
 +}
 +
 +impl BmmForkChoice {
@@ -433,6 +434,7 @@ index 0000000..91a01fa
 +            ancestors: Vec::new(),
 +            credited_tip: 0,
 +            tip_slots: TipSlots::default(),
++            highest: 0,
 +        })
 +    }
 +
@@ -461,6 +463,7 @@ index 0000000..91a01fa
 +            return Ok(());
 +        };
 +        self.tip_slots.note(tip_height, highest);
++        self.highest = highest;
 +        let recent = tip_height.saturating_sub(fork_choice::params().fallback_blocks);
 +        for height in unmatched
 +            .iter()
@@ -606,8 +609,7 @@ index 0000000..91a01fa
 +    pub(crate) fn tower_root_cap(&self) -> Option<Slot> {
 +        self.choice
 +            .fallback
-+            .then(|| self.tip_slots.fallback_root_cap())
-+            .flatten()
++            .then(|| self.tip_slots.fallback_root_cap(self.highest))
 +    }
 +
 +    /// The bank to build on and vote on: the heaviest bank under the BMM
@@ -5306,10 +5308,10 @@ index 0000000..248a0d1
 +}
 diff --git a/sol-drivechain-bmm/src/fork_choice.rs b/sol-drivechain-bmm/src/fork_choice.rs
 new file mode 100644
-index 0000000..a5bca95
+index 0000000..93dd55e
 --- /dev/null
 +++ b/sol-drivechain-bmm/src/fork_choice.rs
-@@ -0,0 +1,2798 @@
+@@ -0,0 +1,2816 @@
 +//! BMM fork choice. eCash checkpoints select the Solana branch, and they move
 +//! the Solana root.
 +//!
@@ -5839,6 +5841,11 @@ index 0000000..a5bca95
 +/// bank until the block after the bid comes.
 +const FALLBACK_TIPS: usize = 3;
 +
++/// The most slots that a fallback keeps above the root, about one hour. Each
++/// bank above the root holds memory, so a slow eCash block cannot grow it
++/// without end.
++pub const FALLBACK_MAX_HOLD_SLOTS: Slot = 9_000;
++
 +/// The highest frozen slot when this node first saw each of the last eCash
 +/// tips, oldest first.
 +#[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -5855,12 +5862,14 @@ index 0000000..a5bca95
 +        self.0.drain(..drop);
 +    }
 +
-+    /// The highest slot that the stake votes can root in a fallback. `None`
-+    /// until this node saw enough tips.
-+    pub fn fallback_root_cap(&self) -> Option<Slot> {
-+        (self.0.len() == FALLBACK_TIPS)
++    /// The highest slot that the stake votes can root in a fallback, when
++    /// `highest` is the highest frozen slot.
++    pub fn fallback_root_cap(&self, highest: Slot) -> Slot {
++        let behind_tips = (self.0.len() == FALLBACK_TIPS)
 +            .then(|| self.0.first().map(|(_, slot)| *slot))
 +            .flatten()
++            .unwrap_or_default();
++        behind_tips.max(highest.saturating_sub(FALLBACK_MAX_HOLD_SLOTS))
 +    }
 +}
 +
@@ -6439,11 +6448,22 @@ index 0000000..a5bca95
 +        tips.note(100, 10);
 +        tips.note(100, 20);
 +        tips.note(101, 30);
-+        assert_eq!(tips.fallback_root_cap(), None);
++        assert_eq!(tips.fallback_root_cap(50), 0);
 +        tips.note(102, 40);
-+        assert_eq!(tips.fallback_root_cap(), Some(10));
++        assert_eq!(tips.fallback_root_cap(50), 10);
 +        tips.note(103, 50);
-+        assert_eq!(tips.fallback_root_cap(), Some(30));
++        assert_eq!(tips.fallback_root_cap(60), 30);
++    }
++
++    #[test]
++    fn a_slow_ecash_block_holds_the_fallback_root_at_most_the_max_hold() {
++        let mut tips = TipSlots::default();
++        for (tip_height, highest) in [(100, 10), (101, 20), (102, 30)] {
++            tips.note(tip_height, highest);
++        }
++        let highest = 30 + FALLBACK_MAX_HOLD_SLOTS + 5;
++        assert_eq!(tips.fallback_root_cap(highest), 35);
++        assert_eq!(TipSlots::default().fallback_root_cap(highest), 35);
 +    }
 +
 +    #[test]
@@ -6454,9 +6474,9 @@ index 0000000..a5bca95
 +        // The bid for 102 names a bank from after tip 101 came.
 +        let bid_bank = 25;
 +        tips.note(102, 30);
-+        assert!(tips.fallback_root_cap().is_some_and(|cap| cap < bid_bank));
++        assert!(tips.fallback_root_cap(30) < bid_bank);
 +        tips.note(103, 40);
-+        assert!(tips.fallback_root_cap().is_some_and(|cap| cap < bid_bank));
++        assert!(tips.fallback_root_cap(40) < bid_bank);
 +    }
 +
 +    const PARAMS: Params = Params {
