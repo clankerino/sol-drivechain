@@ -1490,12 +1490,12 @@ async fn settle(
     Ok(())
 }
 
-/// The blocks in the block record of the branch that the validator follows
-/// now, newest first. The read is at `processed`, because `confirmed` follows
-/// the stake votes and can name a branch that BMM leaves.
+/// The blocks in the block record of the newest bank that Votor finalized,
+/// newest first. A bid commits only to such a bank, so BMM moves the root only
+/// along the Votor chain.
 pub async fn recorded_blocks(rpc: &RpcClient) -> Result<Vec<RecordedBlock>, BmmError> {
     let account = rpc
-        .get_account_with_commitment(&bridge::BMM_BLOCKS_ID, CommitmentConfig::processed())
+        .get_account_with_commitment(&bridge::BMM_BLOCKS_ID, CommitmentConfig::confirmed())
         .await
         .map_err(|source| BmmError::Rpc {
             call: "getAccountInfo(block record)",
