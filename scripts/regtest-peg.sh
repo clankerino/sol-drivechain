@@ -180,6 +180,18 @@ SLOTS_PER_EPOCH="$(rpc getEpochSchedule '[]' | python3 -c 'import json,sys; prin
 [ "$SLOTS_PER_EPOCH" = 432000 ] || fail "the genesis holds $SLOTS_PER_EPOCH slots per epoch, not 432000"
 echo "PASS: the genesis holds 432000 slots per epoch"
 
+step "Votor confirms each slot, and only a BMM checkpoint moves finalized"
+slot_at() { "$SOLANA" -u "$SOLANA_URL" slot --commitment "$1"; }
+CONFIRMED_START="$(slot_at confirmed)"
+sleep 10
+CONFIRMED_END="$(slot_at confirmed)"
+FINALIZED_START="$(slot_at finalized)"
+[ $((CONFIRMED_END - CONFIRMED_START)) -ge 10 ] \
+  || fail "confirmed went from $CONFIRMED_START to $CONFIRMED_END in 10 s"
+[ "$FINALIZED_START" -lt "$CONFIRMED_END" ] \
+  || fail "finalized is at $FINALIZED_START before a checkpoint, confirmed at $CONFIRMED_END"
+echo "PASS: confirmed went from $CONFIRMED_START to $CONFIRMED_END in 10 s, and finalized stays at $FINALIZED_START"
+
 step "the bridge config and the block record come from the genesis"
 "$D" bridge-state --solana-rpc-url "$SOLANA_URL" --program-id "$PROGRAM_ID"
 [ "$("$D" bridge-state --solana-rpc-url "$SOLANA_URL" --program-id "$PROGRAM_ID" \
@@ -278,6 +290,22 @@ for _ in $(seq 1 120); do
 done
 [ "${GOT:-0}" = "$WANT_LAMPORTS" ] || fail "the user holds ${GOT:-0} lamports, not $WANT_LAMPORTS"
 echo "PASS: the peg in credited $GOT lamports for $DEPOSIT_SATS sats"
+
+# The bid loop commits to banks that Votor finalized. After K more eCash
+# blocks, a checkpoint moves finalized, and it never passes confirmed.
+FINALIZED_MOVED="$FINALIZED_START"
+for _ in $(seq 1 30); do
+  FINALIZED_MOVED="$(slot_at finalized)"
+  [ "$FINALIZED_MOVED" -gt "$FINALIZED_START" ] && break
+  "$D" mine $E --blocks 1 --address "$COINBASE" >/dev/null
+  sleep 3
+done
+[ "$FINALIZED_MOVED" -gt "$FINALIZED_START" ] || fail "no BMM checkpoint moved finalized from $FINALIZED_START"
+CONFIRMED_NOW="$(slot_at confirmed)"
+[ "$FINALIZED_MOVED" -le "$CONFIRMED_NOW" ] \
+  || fail "finalized $FINALIZED_MOVED passed confirmed $CONFIRMED_NOW"
+grep -aq "BMM moves the root from" "$ROOT/validator.log" || fail "the validator log shows no BMM root"
+echo "PASS: a BMM checkpoint moved finalized from $FINALIZED_START to $FINALIZED_MOVED, below confirmed $CONFIRMED_NOW"
 "$D" bridge-state --solana-rpc-url "$SOLANA_URL" --program-id "$PROGRAM_ID"
 
 step "peg in while the daemon is down"
