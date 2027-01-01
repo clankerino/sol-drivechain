@@ -77,7 +77,9 @@ pub struct RecordedBlock {
 /// The blocks of a block record, newest first.
 pub fn recorded_blocks(record: &[u8]) -> Vec<RecordedBlock> {
     let mut blocks: Vec<RecordedBlock> = record
-        .chunks_exact(BLOCK_RECORD_ENTRY_LEN)
+        .as_chunks::<BLOCK_RECORD_ENTRY_LEN>()
+        .0
+        .iter()
         .filter_map(|entry| {
             let mut reader = Reader::new(entry);
             let block = RecordedBlock {
