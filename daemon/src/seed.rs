@@ -1,6 +1,7 @@
 use bip39::Mnemonic;
 use ed25519_dalek_bip32::{ChildIndex, DerivationPath, ExtendedSigningKey};
-use solana_sdk::{pubkey::Pubkey, signature::Keypair};
+use solana_keypair::Keypair;
+use solana_pubkey::Pubkey;
 
 /// BIP44 names Solana as coin type 501.
 const SOLANA_COIN_TYPE: u32 = 501;
@@ -59,7 +60,7 @@ pub fn pubkey_from_mnemonic(
     passphrase: &str,
     account: u32,
 ) -> Result<Pubkey, SeedError> {
-    use solana_sdk::signer::Signer as _;
+    use solana_signer::Signer as _;
 
     Ok(keypair_from_mnemonic(phrase, passphrase, account)?.pubkey())
 }
@@ -72,7 +73,7 @@ pub fn keypair_file_bytes(keypair: &Keypair) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use solana_sdk::signer::Signer as _;
+    use solana_signer::Signer as _;
 
     /// The BIP39 test phrase. It is public, so it holds no money.
     const A_TEST_PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";

@@ -7,15 +7,14 @@
 use std::{ops::Range, time::Duration};
 
 use bitcoin::{hashes::Hash as _, ScriptBuf, Transaction as BitcoinTransaction, Txid};
+use solana_account::Account;
 use solana_commitment_config::CommitmentConfig;
+use solana_instruction::Instruction;
+use solana_keypair::Keypair;
+use solana_pubkey::Pubkey;
 use solana_rpc_client::nonblocking::rpc_client::RpcClient;
-use solana_sdk::{
-    account::Account,
-    instruction::Instruction,
-    pubkey::Pubkey,
-    signature::{Keypair, Signer as _},
-    transaction::Transaction as SolanaTransaction,
-};
+use solana_signer::Signer as _;
+use solana_transaction::Transaction as SolanaTransaction;
 
 use crate::{
     bridge::{self, Config, WithdrawalRecord},
@@ -793,7 +792,7 @@ mod tests {
         client_error::Result as ClientResult,
         request::{RpcError as ClientRpcError, RpcRequest},
     };
-    use solana_sdk::signature::Signature;
+    use solana_signature::Signature;
 
     fn a_record(index: u64, payout_sats: u64, script: u8) -> WithdrawalRecord {
         WithdrawalRecord {

@@ -18,14 +18,14 @@ use std::{
 use bitcoin::{hashes::Hash as _, BlockHash};
 use serde_json::json;
 use solana_commitment_config::CommitmentConfig;
+use solana_instruction::Instruction;
+use solana_keypair::Keypair;
+use solana_pubkey::Pubkey;
 use solana_rpc_client::nonblocking::rpc_client::RpcClient;
 use solana_rpc_client_api::{client_error::ErrorKind, request::RpcRequest};
-use solana_sdk::{
-    instruction::Instruction,
-    pubkey::Pubkey,
-    signature::{Keypair, Signer as _},
-    transaction::{Transaction, TransactionError},
-};
+use solana_signer::Signer as _;
+use solana_transaction::Transaction;
+use solana_transaction_error::TransactionError;
 use tokio::sync::Mutex;
 
 use crate::{
