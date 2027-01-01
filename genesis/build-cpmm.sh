@@ -13,7 +13,7 @@ OUT="${1:-$HERE/programs/cpmm.so}"
 MANIFEST="$HERE/dex-programs.sha256"
 
 CPMM_REPO=https://github.com/raydium-io/raydium-cp-swap
-CPMM_COMMIT=3d69122790e97cd6aff24e8ba95940793773f58c
+CPMM_COMMIT=4de13496fb3d80a69265cc9765f497f13a877908
 IMAGE=solanafoundation/solana-verifiable-build:3.1.10@sha256:f71be5ca7620b7e40933b7f1294fa44e01d08c1fc5ba1f375a2478f5a01580d3
 NO_KEY="$(python3 -I "$HERE/dex_accounts.py" no-key)"
 
