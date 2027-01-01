@@ -139,7 +139,6 @@ exec "$AGAVE_VALIDATOR" \
   --gossip-port "$GOSSIP_PORT" \
   $NO_XDP \
   ${JOIN_ARGS[@]+"${JOIN_ARGS[@]}"} \
-  --no-poh-speed-test \
   --bmm-enforcer-url "$ENFORCER_URL" \
   --no-os-network-limits-test \
   --full-rpc-api \

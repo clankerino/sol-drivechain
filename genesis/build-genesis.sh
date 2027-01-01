@@ -192,7 +192,7 @@ mkdir -p "$LEDGER"
   --inflation none \
   --fee-burn-percentage 0 \
   --rent-burn-percentage 0 \
-  --lamports-per-byte-year "$LAMPORTS_PER_BYTE_YEAR" \
+  --lamports-per-byte "$LAMPORTS_PER_BYTE_YEAR" \
   --target-lamports-per-signature "$LAMPORTS_PER_SIGNATURE" \
   --deactivate-feature "$VAT_FEATURE" \
   --bmm-sidechain-slot "$SIDECHAIN_SLOT" \
