@@ -1239,26 +1239,31 @@ fn the_bridge_knows_every_reserved_account_key_of_agave() {
     }
 }
 
-/// The keys that the patch adds to the reserved account keys, read from the
-/// patch: each `ReservedAccount::new_active(sol_drivechain_bmm::NAME)`, and
-/// the base58 address of `NAME` in the patch.
-fn patch_reserved_keys() -> std::collections::BTreeSet<Pubkey> {
-    let patch = include_str!("../../../patches/agave-sol-drivechain.patch");
+/// The keys that the Agave fork adds to the reserved account keys, read from
+/// the checkout in `AGAVE_DIR`: each
+/// `ReservedAccount::new_active(sol_drivechain_bmm::NAME)`, and the base58
+/// address of `NAME` in the BMM crate.
+fn fork_reserved_keys(agave_dir: &str) -> std::collections::BTreeSet<Pubkey> {
+    let read = |path: &str| {
+        std::fs::read_to_string(format!("{agave_dir}/{path}"))
+            .unwrap_or_else(|error| panic!("cannot read {path} of the Agave fork: {error}"))
+    };
+    let bmm = read("sol-drivechain-bmm/src/lib.rs");
+    let reserved = read("reserved-account-keys/src/lib.rs");
     let address_of = |name: &str| {
-        let head = format!("+pub const {name}: Pubkey =");
-        let at = patch
+        let head = format!("pub const {name}: Pubkey =");
+        let at = bmm
             .find(&head)
-            .unwrap_or_else(|| panic!("the patch has no {name}"));
-        let rest = &patch[at..];
+            .unwrap_or_else(|| panic!("the BMM crate has no {name}"));
+        let rest = &bmm[at..];
         let start = rest.find("from_str_const(\"").unwrap() + "from_str_const(\"".len();
         let end = start + rest[start..].find('"').unwrap();
         Pubkey::from_str_const(&rest[start..end])
     };
-    patch
+    reserved
         .lines()
         .filter_map(|line| {
-            line.strip_prefix('+')?
-                .trim()
+            line.trim()
                 .strip_prefix("ReservedAccount::new_active(sol_drivechain_bmm::")?
                 .strip_suffix("),")
         })
@@ -1267,12 +1272,14 @@ fn patch_reserved_keys() -> std::collections::BTreeSet<Pubkey> {
 }
 
 #[test]
-fn the_bridge_and_the_patch_reserve_the_same_chain_keys() {
+#[ignore = "reads the Agave fork checkout in AGAVE_DIR"]
+fn the_bridge_and_the_agave_fork_reserve_the_same_chain_keys() {
+    let agave_dir = std::env::var("AGAVE_DIR").expect("AGAVE_DIR names the Agave fork checkout");
     let bridge: std::collections::BTreeSet<Pubkey> = sol_drivechain_bridge::CHAIN_RESERVED_KEYS
         .iter()
         .copied()
         .collect();
-    assert_eq!(bridge, patch_reserved_keys());
+    assert_eq!(bridge, fork_reserved_keys(&agave_dir));
     for key in sol_drivechain_bridge::CHAIN_RESERVED_KEYS {
         assert!(sol_drivechain_bridge::RESERVED_KEYS.contains(key));
     }
