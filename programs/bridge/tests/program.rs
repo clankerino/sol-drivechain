@@ -48,7 +48,7 @@ const DEPOSIT_CONFIRMATIONS: u64 = 6;
 const DEPOSIT_LAG: u64 = 100;
 
 /// The rent reserve of an empty account under the default LiteSVM rent.
-const TREASURY_RESERVE: u64 = 890_880;
+const TREASURY_RESERVE: u64 = 329_600;
 
 struct Chain {
     svm: LiteSVM,
