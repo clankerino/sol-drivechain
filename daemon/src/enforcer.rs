@@ -1267,7 +1267,7 @@ fn decode_hex(hex: &str, field: &'static str) -> Result<Vec<u8>> {
     }
 
     let mut bytes = Vec::with_capacity(digits.len() / 2);
-    for pair in digits.chunks_exact(2) {
+    for pair in digits.as_chunks::<2>().0 {
         bytes.push(digit(pair[0], hex, field)? * 16 + digit(pair[1], hex, field)?);
     }
     Ok(bytes)

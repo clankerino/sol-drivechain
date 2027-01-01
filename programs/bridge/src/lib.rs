@@ -683,7 +683,9 @@ impl DepositAnswer {
             return None;
         }
         let deposits = entries
-            .chunks_exact(DEPOSIT_ANSWER_ENTRY_LEN)
+            .as_chunks::<DEPOSIT_ANSWER_ENTRY_LEN>()
+            .0
+            .iter()
             .map(|entry| {
                 let target = match entry[16] {
                     0 => None,
