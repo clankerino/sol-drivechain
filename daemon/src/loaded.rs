@@ -5,12 +5,13 @@
 use std::collections::{HashMap, HashSet};
 
 use solana_commitment_config::CommitmentConfig;
+use solana_instruction::Instruction;
+use solana_pubkey::Pubkey;
 use solana_rpc_client::nonblocking::rpc_client::RpcClient;
 use solana_rpc_client_api::{
     client_error::{Error as ClientError, ErrorKind},
     config::{RpcAccountInfoConfig, UiAccountEncoding, UiDataSliceConfig},
 };
-use solana_sdk::{instruction::Instruction, pubkey::Pubkey};
 
 /// The most account data that Agave loads for one tx,
 /// `MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES`. It is also the default limit.
@@ -162,7 +163,7 @@ mod tests {
     fn a_tx_loads_the_payer_each_program_and_each_account() {
         let ix = Instruction {
             program_id: a_key(5),
-            accounts: vec![solana_sdk::instruction::AccountMeta::new(a_key(6), false)],
+            accounts: vec![solana_instruction::AccountMeta::new(a_key(6), false)],
             data: Vec::new(),
         };
         assert_eq!(tx_keys(&a_key(1), &[ix]), [a_key(1), a_key(5), a_key(6)]);

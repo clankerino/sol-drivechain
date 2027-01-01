@@ -6,7 +6,9 @@ use sol_drivechain_daemon::enforcer::{Declaration, Enforcer};
 use sol_drivechain_daemon::network::PegNetwork;
 use sol_drivechain_daemon::proto::mainchain::AckAllProposalsPolicy;
 use sol_drivechain_daemon::{address, bmm, books, bridge, credit, genesis, peg, seed};
-use solana_sdk::{pubkey::Pubkey, signature::read_keypair_file, signer::Signer as _};
+use solana_keypair::read_keypair_file;
+use solana_pubkey::Pubkey;
+use solana_signer::Signer as _;
 
 /// The lamport count of one SOL.
 const LAMPORTS_PER_SOL: u64 = 1_000_000_000;
@@ -1298,15 +1300,15 @@ fn blocking_rpc(url: &str) -> solana_rpc_client::rpc_client::RpcClient {
 
 fn send_one(
     rpc: &solana_rpc_client::rpc_client::RpcClient,
-    payer: &solana_sdk::signature::Keypair,
-    instruction: solana_sdk::instruction::Instruction,
+    payer: &solana_keypair::Keypair,
+    instruction: solana_instruction::Instruction,
     call: &'static str,
 ) -> Result<(), CliError> {
     let blockhash = rpc.get_latest_blockhash().map_err(|source| CliError::Rpc {
         call: "getLatestBlockhash",
         source,
     })?;
-    let transaction = solana_sdk::transaction::Transaction::new_signed_with_payer(
+    let transaction = solana_transaction::Transaction::new_signed_with_payer(
         &[instruction],
         Some(&payer.pubkey()),
         &[payer],

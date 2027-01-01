@@ -1,5 +1,5 @@
 use bitcoin::hashes::{sha256, Hash};
-use solana_sdk::pubkey::Pubkey;
+use solana_pubkey::Pubkey;
 
 /// The number of checksum bytes that the address carries, in hex.
 const CHECKSUM_BYTES: usize = 3;

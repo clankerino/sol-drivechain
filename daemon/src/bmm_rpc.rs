@@ -8,7 +8,7 @@ use axum::{body::Bytes, extract::State, http::header, response::IntoResponse, Ro
 use bitcoin::{hex::FromHex as _, BlockHash};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use solana_sdk::pubkey::Pubkey;
+use solana_pubkey::Pubkey;
 use tokio::{net::TcpListener, sync::Mutex};
 
 use crate::bmm::{self, BidRules, BmmError, Chain, Memory, NoTemplate, Pair};

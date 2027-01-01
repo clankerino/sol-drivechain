@@ -9,8 +9,8 @@
 //! A deposit raises the eCash treasury before its credit, and a withdrawal
 //! lowers `pegged` before eCash pays it.
 
+use solana_pubkey::Pubkey;
 use solana_rpc_client::nonblocking::rpc_client::RpcClient;
-use solana_sdk::pubkey::Pubkey;
 
 use solana_commitment_config::CommitmentConfig;
 
@@ -339,7 +339,7 @@ mod tests {
     fn a_record(index: u64, burned_lamports: u64) -> bridge::WithdrawalRecord {
         bridge::WithdrawalRecord {
             index,
-            owner: solana_sdk::pubkey::Pubkey::new_from_array([1u8; 32]),
+            owner: solana_pubkey::Pubkey::new_from_array([1u8; 32]),
             burned_lamports,
             payout_sats: 1_000,
             fee_sats: 1_000,
@@ -350,7 +350,7 @@ mod tests {
 
     fn a_config(paid_through: u64, bundled_through: u64) -> Config {
         let mut data = Config {
-            oracle: solana_sdk::pubkey::Pubkey::default(),
+            oracle: solana_pubkey::Pubkey::default(),
             deposit_high_water: 0,
             pegged_lamports: 0,
             withdrawal_count: 6,

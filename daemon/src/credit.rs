@@ -6,13 +6,12 @@ use std::{collections::HashMap, time::Duration};
 
 use bitcoin::hashes::Hash as _;
 use solana_commitment_config::CommitmentConfig;
+use solana_instruction::Instruction;
+use solana_keypair::Keypair;
+use solana_pubkey::Pubkey;
 use solana_rpc_client::nonblocking::rpc_client::RpcClient;
-use solana_sdk::{
-    instruction::Instruction,
-    pubkey::Pubkey,
-    signature::{Keypair, Signer as _},
-    transaction::Transaction,
-};
+use solana_signer::Signer as _;
+use solana_transaction::Transaction;
 
 use crate::{
     address,
