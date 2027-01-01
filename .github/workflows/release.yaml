@@ -17,7 +17,8 @@ on:
 env:
   CARGO_TERM_COLOR: always
   TARGET: x86_64-unknown-linux-gnu
-  AGAVE_TAG: v4.5.2
+  AGAVE_CLI: v5.0.0-beta.0
+  CARGO_BUILD_SBF: 4.6.0
 
 jobs:
   release:
@@ -42,8 +43,12 @@ jobs:
 
       - name: Install the Agave CLI
         run: |
-          sh -c "$(curl -sSfL https://release.anza.xyz/v4.5.2/install)"
+          sh -c "$(curl -sSfL https://release.anza.xyz/${AGAVE_CLI}/install)"
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+
+      - name: Install cargo-build-sbf
+        # No Agave 5 release carries it.
+        run: cargo install cargo-build-sbf@${CARGO_BUILD_SBF} --locked
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -57,10 +62,10 @@ jobs:
       - name: Build the daemon
         run: cargo build --release --manifest-path daemon/Cargo.toml
 
-      # A joiner takes the patched binaries from the release, so it never
+      # A joiner takes the Agave binaries from the release, so it never
       # builds Agave itself. The test jobs write the Agave cache, so the release
       # builds Agave from source.
-      - name: Build the patched Agave binaries
+      - name: Build the Agave binaries of the fork
         run: bash patches/build-agave.sh
 
       - name: Pack the tarball
@@ -92,7 +97,7 @@ jobs:
           files: ${{ steps.pack.outputs.name }}
           body: |
             The tarball holds the daemon, the bridge program, and the two
-            patched Agave binaries: `agave-validator`, `solana-genesis`, and
+            Agave binaries of the fork: `agave-validator`, `solana-genesis`, and
             `solana-faucet`.
 
             BIP300 sidechain declaration for slot 8:
