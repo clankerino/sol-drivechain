@@ -119,10 +119,7 @@ pub enum BridgeError {
         want: usize,
         found: usize,
     },
-    #[error(
-        "the config holds {found} bytes, and the current layout holds {want}. Only a chain of \
-         the current layout migrates"
-    )]
+    #[error("the config holds {found} bytes, and the current layout holds {want}")]
     NotTheLayout { want: usize, found: usize },
     #[error("the account discriminator does not name `{0}`")]
     WrongDiscriminator(&'static str),

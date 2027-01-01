@@ -64,9 +64,6 @@ ECASH_START_HEIGHT="${ECASH_START_HEIGHT:-}"
 # 30 to 120 minutes after its block. The development default of 8192 slots is
 # about 55 minutes, so the chain stopped. 432000 slots is about 2 days.
 SLOTS_PER_EPOCH="${SLOTS_PER_EPOCH:-432000}"
-# The state file of a halted chain from `migrate-state`. The new genesis then
-# carries its balances, its open withdrawals, and its bridge cursor.
-STATE="${STATE:-}"
 # Heights settle in order. A commitment with no known pair blocks the cursor
 # until the credits pass its height by this many eCash blocks, about one hour,
 # and then any sender moves past it.
@@ -166,38 +163,15 @@ fi
 
 # The genesis writes the bridge config and the block record, so no
 # transaction creates them and the runtime never mints their rent.
-STATE_ARGS=()
-if [ -n "$STATE" ]; then
-  STATE_ARGS=(--state "$STATE")
-  # `solana-genesis` writes the bootstrap accounts after the primordial
-  # accounts. The old identity holds the lamports of the old stake and vote
-  # accounts, so the new ones come out of it and no lamport is new.
-  OLD_IDENTITY_LAMPORTS="$("$DAEMON" state-lamports --state "$STATE" --pubkey "$IDENTITY")"
-  if [ "$OLD_IDENTITY_LAMPORTS" -lt $((STAKE_LAMPORTS + VOTE_LAMPORTS)) ]; then
-    echo "error: the old identity holds $OLD_IDENTITY_LAMPORTS lamports, below the new stake and vote accounts" >&2
-    exit 1
-  fi
-  BOOTSTRAP_LAMPORTS=$((OLD_IDENTITY_LAMPORTS - STAKE_LAMPORTS - VOTE_LAMPORTS))
-  FLOAT_LAMPORTS=0
-  # `solana-genesis` always makes a faucet of at least one lamport, and the
-  # primordial accounts load after it. So the faucet goes on the vault, which
-  # the state replaces, and the old faucet keeps its balance as a plain account.
-  FAUCET_FLAGS=(--faucet-pubkey "$("$DAEMON" derive --program-id "$PROGRAM_ID" | awk '/^vault/ {print $2}')" \
-    --faucet-lamports 1)
-else
-  FLOAT_LAMPORTS=$((BOOTSTRAP_LAMPORTS + STAKE_LAMPORTS + VOTE_LAMPORTS + FAUCET_LAMPORTS))
-  FAUCET_FLAGS=(--faucet-pubkey "$FAUCET" --faucet-lamports "$FAUCET_LAMPORTS")
-fi
+FLOAT_LAMPORTS=$((BOOTSTRAP_LAMPORTS + STAKE_LAMPORTS + VOTE_LAMPORTS + FAUCET_LAMPORTS))
 "$DAEMON" genesis --program-id "$PROGRAM_ID" --vault-sol "$VAULT_SOL" \
   --oracle "$("$SOLANA_KEYGEN" pubkey "$KEYS/oracle.json")" --oracle-lamports "$ORACLE_LAMPORTS" \
   --float-lamports "$FLOAT_LAMPORTS" \
   --bmm-skip-blocks "$BMM_SKIP_BLOCKS" \
-  --bootstrap-vote "$("$SOLANA_KEYGEN" pubkey "$KEYS/validator-vote.json")" \
-  --bootstrap-stake "$("$SOLANA_KEYGEN" pubkey "$KEYS/validator-stake.json")" \
   --lamports-per-byte-year "$LAMPORTS_PER_BYTE_YEAR" \
   --ecash-start-height "$ECASH_START_HEIGHT" \
   --deposit-confirmations "$DEPOSIT_CONFIRMATIONS" --deposit-lag "$DEPOSIT_LAG" \
-  ${STATE_ARGS[@]+"${STATE_ARGS[@]}"} ${DEX_ARGS[@]+"${DEX_ARGS[@]}"} \
+  ${DEX_ARGS[@]+"${DEX_ARGS[@]}"} \
   --out "$REPO/genesis/primordial.yaml"
 
 rm -rf "$LEDGER"
@@ -214,7 +188,7 @@ mkdir -p "$LEDGER"
   --bootstrap-validator-bls-pubkey "$IDENTITY_BLS" \
   --bootstrap-validator-lamports "$BOOTSTRAP_LAMPORTS" \
   --bootstrap-validator-stake-lamports "$STAKE_LAMPORTS" \
-  ${FAUCET_FLAGS[@]+"${FAUCET_FLAGS[@]}"} \
+  --faucet-pubkey "$FAUCET" --faucet-lamports "$FAUCET_LAMPORTS" \
   --inflation none \
   --fee-burn-percentage 0 \
   --rent-burn-percentage 0 \
