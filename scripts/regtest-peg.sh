@@ -63,10 +63,11 @@ rpc() {
   curl -s --max-time 5 -X POST -H 'content-type: application/json' \
     -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "$SOLANA_URL"
 }
-# The total supply of the chain, and the slot of the read.
+# The total supply of the newest frozen bank, and its slot. Agave 5 has no
+# RPC for the supply, so the read takes it from the validator log.
 supply() {
-  rpc getSupply '[{"commitment":"processed","excludeNonCirculatingAccountsList":true}]' \
-    | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["value"]["total"], r["context"]["slot"])'
+  grep -a 'bank frozen: ' "$ROOT/validator.log" | tail -1 \
+    | sed -n 's/.*bank frozen: \([0-9]*\) .*capitalization: \([0-9]*\),.*/\2 \1/p'
 }
 books() {
   "$D" bridge-state --solana-rpc-url "$SOLANA_URL" --program-id "$PROGRAM_ID" \
@@ -154,7 +155,7 @@ for _ in $(seq 1 120); do
   [ -n "$SUPPLY_START" ] && [ "${SUPPLY_START#* }" -ge 2 ] && break
   sleep 0.2
 done
-[ -n "$SUPPLY_START" ] || fail "the RPC never gave the supply"
+[ -n "$SUPPLY_START" ] || fail "the validator log never gave the supply"
 [ "${SUPPLY_START#* }" -lt 32 ] || fail "the first supply read came at slot ${SUPPLY_START#* }, after the first record write"
 echo "the supply is ${SUPPLY_START% *} lamports at slot ${SUPPLY_START#* }"
 # The RPC answers before the node is healthy, and an early transaction fails
