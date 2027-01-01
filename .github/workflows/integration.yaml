@@ -10,7 +10,7 @@ on:
 env:
   CARGO_TERM_COLOR: always
   AGAVE_TAG: v4.5.2
-  ECASH_CHANNEL: alphanet
+  ECASH_CHANNEL: mainnet
 
 jobs:
   peg:
