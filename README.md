@@ -35,15 +35,18 @@ vault. A withdrawal moves them back. The total supply never changes.
 ## Only the peg changes the money supply
 
 The peg is the one thing that may create or destroy value. That asks for a
-patch to Agave, plus one genesis flag.
+fork of Agave, plus one genesis flag.
 
 | What | Where | Why |
 |---|---|---|
-| Fee burn to 0 | `patches/agave-sol-drivechain.patch` | Upstream hard-codes a 50 percent burn of every transaction fee. A burnt fee destroys pegged Bitcoin. No flag and no feature gate turns it off. |
+| Fee burn to 0 | `runtime: burn no transaction fee` in the fork | Upstream hard-codes a 50 percent burn of every transaction fee. A burnt fee destroys pegged Bitcoin. No flag and no feature gate turns it off. |
 | VAT burn off | `--deactivate-feature VAT9…ANJ` | SIMD-0357 burns 1.6 SOL from each staked vote account at every epoch. |
 
-The same patch holds the BMM changes. [BMM](#bmm) lists them. Run
-`bash patches/build-agave.sh` to build the two binaries with the patch.
+The fork is the branch `sol-drivechain` of
+[clankerino/agave](https://github.com/clankerino/agave/tree/sol-drivechain).
+It holds one commit for each change, on top of anza-xyz/agave master.
+The same branch holds the BMM changes. [BMM](#bmm) lists them. Run
+`bash patches/build-agave.sh` to build the binaries at the pinned commit.
 
 Nothing else is a fork.
 
@@ -56,11 +59,11 @@ Nothing else is a fork.
 | `--inflation` | `none` | Inflation mints lamports that no Bitcoin backs. |
 | `--fee-burn-percentage` | `0` | A burnt fee strands coins in the treasury. |
 | `--rent-burn-percentage` | `0` | Same reason. |
-| `--lamports-per-byte-year` | `4` | Agave 4 takes it as the price of one byte. The stock 6960 makes an empty account cost 89088 satoshis. |
+| `--lamports-per-byte` | `4` | The price of one byte. The stock 6960 makes an empty account cost 89088 satoshis. |
 
 `--target-lamports-per-signature` and `--fee-burn-percentage` do **not** apply.
 The genesis stores them and the bank ignores them. The base fee stays 5000
-lamports per signature, and the patch sends all of it to the treasury.
+lamports per signature, and the fork sends all of it to the treasury.
 
 The genesis still holds a float that no Bitcoin backs: the validator
 identity and the oracle hold 0.01 SOL each for their fees, and the stake, vote,
@@ -68,7 +71,7 @@ faucet, and DEX fee accounts hold a few lamports more. The rent reserves of the
 programs and the sysvars add more, but nobody can spend them. The stock runtime
 also creates the rent of its sysvars at slots 0 and 1, about 0.0007 SOL. After
 slot 1 the supply never changes. Upstream gives each vote account a 160 SOL
-Validator Admission Ticket reserve. The patch drops that reserve, because the
+Validator Admission Ticket reserve. The fork drops that reserve, because the
 genesis deactivates SIMD-0357 and no ticket is ever burnt.
 
 Lamports are fungible, so a holder of float could peg out the Bitcoin of a
@@ -223,7 +226,7 @@ commitments than the honest bidders since the split.
 
 ### A round
 
-1. **Fees.** The patched runtime sends every fee to the treasury PDA.
+1. **Fees.** The runtime of the fork sends every fee to the treasury PDA.
 2. **Bid.** For each new eCash tip T, the `bmm` loop reads the block record
    of the branch that its validator follows, at `processed`. It takes the
    newest block whose bank passes rule 3 for height T + 1, and it sends one
@@ -311,7 +314,7 @@ block only from a scheduled leader, so without one nobody can make the honest
 branch. Our own validator is one. A validator can stake any amount, and stake
 only makes blocks.
 
-### The Agave patch
+### The Agave fork
 
 | Part | What it does |
 |---|---|
@@ -429,7 +432,7 @@ account holds an admission ticket, and a validator can stake any amount.
 
 1. Take `agave-validator` and `solana-genesis` from a release, or build them
    with `bash patches/build-agave.sh`. A stock Agave forks off at the first
-   fee, so the patched binaries are necessary.
+   fee, so the binaries of the fork are necessary.
 2. Run an eCash node and an enforcer beside the validator. The validator
    reads each settle, each credit, and each checkpoint from its own enforcer.
 3. Let the peers reach your RPC. The validators send the BMM pairs to the RPC
@@ -564,6 +567,10 @@ The genesis hash names the cluster:
 
 Every wallet prints the unit as SOL. One SOL is one BTC here.
 
+Agave 5 removed the scan RPCs: `getProgramAccounts`, `getSupply`,
+`getLargestAccounts`, `getTokenLargestAccounts`, `getTokenAccountsByOwner`, and
+`getTokenAccountsByDelegate`. A wallet or a page that uses them gets an error.
+
 ## Prove the whole peg
 
 `scripts/regtest-peg.sh` builds its own Bitcoin node, its own enforcer, and its
@@ -578,15 +585,12 @@ treasury. More stages prove the hard cases:
 - The loop settles the new block at that height after the reorg.
 - Both validators run after a reorg deeper than N that drops settled eCash
   blocks.
-- The books close, and the supply never changes after slot 1.
+- The books close, and the supply never changes after slot 1. Agave 5 has no
+  RPC for the supply, so the script reads it from the `bank frozen` lines of
+  the validator log.
 - One round through the JSON-RPC, as drivechaind does it: the template, the
   M8 with its critical hash, `connect_block`, `get_bmm_inclusions`, and the
   settle that pays the payee.
-- The chain halts with an open withdrawal. The halted node replays from the
-  genesis through the settles of the dropped eCash blocks, and the chain
-  migrates into a new genesis.
-  The balances, the withdrawal record, and the cursor carry over, the new
-  chain credits a new deposit, and eCash pays the migrated withdrawal.
 
 It never touches a chain that already runs on the host.
 
@@ -736,60 +740,6 @@ $D bridge-state --program-id "$(cat keys/bridge-program.pubkey)" --books \
   --network ecash --slot 8
 ```
 
-## Migrate an existing chain
-
-The bridge loads through BPFLoader2, so nobody can upgrade it. A new bridge
-needs a new genesis. `scripts/migrate-genesis.sh` carries the money over:
-
-- the balance of each system account without data: every wallet, the vault,
-  the treasury, the oracle, the faucet, and the validator identity,
-- the lamports of each stake and vote account, as plain lamports to its
-  withdrawer. When the withdrawer holds data or the account names none, the
-  account carries as it is,
-- each other account of each program, byte for byte: the withdrawal records,
-  the nonce accounts, the token and CP-Swap accounts, the lookup tables, and
-  the programs of the upgradeable loader. eCash still pays each open
-  withdrawal,
-- the lamports of the CP-Swap config, the wrapped SOL mint, and the pool fee
-  account. Their data comes from `genesis/dex_accounts.py`, so no key and no
-  fee rate of the old chain carries over. A pool keeps its fees byte for
-  byte. A pool fee account of a real owner that holds tokens or lamports
-  above its reserve stops the migration,
-- the cursor, the float, the bundle, and the counters of the bridge config.
-- D and the lag of the bridge config. A value set by hand that differs from
-  the old chain stops the script.
-
-The new chain credits only the deposits after the cursor. No deposit replay
-occurs, so no coin gets credited two times. BMM on the new chain settles from
-the eCash tip at the migration. The export takes only a config of the current
-layout or of the layout before `bundle_m6id`, and it refuses any other. With
-a live bundle, it writes the M6ID of the carried records.
-
-The export reads the accounts of every program that a loader holds, so no
-user can stop it. An account whose owner is no program keeps lamports that
-nobody can spend. The export then stops and prints their count. The operator goes on with `ACCEPT_OWNERLESS_LAMPORTS=<count>`, which must name the exact count. The new bootstrap stake and vote accounts take their lamports out of the old
-identity, the faucet keeps its old balance, and the oracle gets nothing new,
-so a migration adds no float.
-
-1. Back up the old ledger, the keys, `bmm-pairs`, and `bmm-answers`.
-2. Stop each sender of transactions: the public RPC proxy, the peg, the BMM
-   loop, and the faucet.
-3. Stop the validator, and start it again on the old ledger with `HALT=1`. It
-   replays its ledger and then makes no block and no vote, so the chain stands
-   still at one slot.
-4. Run the script against the halted node. It refuses a chain that still
-   moves, and it refuses a `LEDGER` that exists.
-
-```sh
-OLD_RPC=http://127.0.0.1:8899 LEDGER=~/sol-drivechain/ledger-new \
-KEYS=~/sol-drivechain/keys NETWORK=ecash SIDECHAIN_SLOT=8 \
-ENFORCER_URL=http://127.0.0.1:50051 bash scripts/migrate-genesis.sh
-```
-
-5. Stop the halted node, start the validator on the new ledger, and check the
-   books with `bridge-state --books`.
-6. Start the peg and the BMM loop.
-
 ## One seed for every sidechain
 
 BitWindow keeps one BIP39 seed phrase, and every sidechain derives its keys
@@ -824,9 +774,7 @@ with mode 600.
 | `watch` | Prints every peg event that the mainchain sends. |
 | `address` | Prints the deposit address of a Solana pubkey. |
 | `derive` | Prints the bridge program addresses. |
-| `genesis` | Writes the primordial accounts: the vault, the treasury, the bridge config, the block record, the oracle, and the DEX accounts. With `--state`, it adds the accounts of a halted chain. |
-| `migrate-state` | Reads the balances, the open withdrawals, and the cursor of a halted chain into a file. |
-| `state-lamports` | Prints the lamports of one account in that file. |
+| `genesis` | Writes the primordial accounts: the vault, the treasury, the bridge config, the block record, the oracle, and the DEX accounts. |
 | `seed-pubkey` | Prints the addresses of a BIP39 seed phrase. |
 | `seed-keypair` | Writes a Solana keypair file from that phrase. |
 | `withdraw` | Burns lamports and asks the mainchain to pay an address. |
