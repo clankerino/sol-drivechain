@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Proves the whole peg on regtest: a slot claim, a peg in, a peg out, and a
-# BMM win that pays the treasury to a validator. Last, it halts the chain and
-# migrates it into a new genesis.
+# BMM win that pays the treasury to a validator.
 #
 # It builds its own Bitcoin node, its own enforcer, and its own Solana chain,
 # all on separate ports and separate directories. It never touches a chain that
@@ -633,8 +632,7 @@ echo "PASS: the loop settled eCash height $STALE_HEIGHT from the new chain"
 
 step "BMM: a reorg deeper than N over a settled height leaves the chain alive"
 # The settles take heights about N + 2 below the tip, so a reorg of 9 blocks
-# drops at least one settled eCash block. The migration below replays this
-# ledger from the genesis through those settles.
+# drops at least one settled eCash block.
 # The settle of the newest height needs time after each block.
 for _ in $(seq 1 10); do
   earn_fees
@@ -679,8 +677,7 @@ SECOND_SLOT_DEEP="$("$SOLANA" -u "$SECOND_URL" slot --commitment processed)" || 
 [ "$SECOND_SLOT_DEEP" -gt "$SECOND_SLOT_AFTER" ] || fail "the second validator stopped after the reorg"
 echo "PASS: both validators run after a reorg deeper than N"
 
-step "BMM: the settles reach finality before migration"
-# Halt replay uses saved answers only at or below the root.
+step "BMM: the settles reach finality after the deep reorg"
 DEEP_SETTLED_SLOT="$("$SOLANA" -u "$SOLANA_URL" slot --commitment processed)"
 FINALIZED_SLOT=0
 for _ in $(seq 1 40); do
@@ -701,149 +698,5 @@ SUPPLY_END="$(supply)"
   fail "the supply went from ${SUPPLY_START% *} at slot ${SUPPLY_START#* } to ${SUPPLY_END% *} at slot ${SUPPLY_END#* }"
 echo "PASS: the supply stayed at ${SUPPLY_END% *} lamports from slot ${SUPPLY_START#* } to slot ${SUPPLY_END#* }"
 
-# ---------------------------------------------------------------------------
-step "migration: an open withdrawal, then the chain stops"
-# The peg closes the paid record once the BMM root holds its payment.
-records() {
-  rpc getProgramAccounts "[\"$PROGRAM_ID\",{\"encoding\":\"base64\",\"commitment\":\"confirmed\",\"dataSlice\":{\"offset\":0,\"length\":0}}]" \
-    | python3 -c 'import json,sys; print(sum(1 for a in json.load(sys.stdin)["result"] if a["account"]["space"] != 275))'
-}
-for _ in $(seq 1 60); do
-  [ "$(records)" = 0 ] && break
-  earn_fees
-  "$D" mine $E --blocks 1 --address "$COINBASE" >/dev/null
-  sleep 3
-done
-[ "$(records)" = 0 ] || fail "the peg did not close the paid withdrawal record"
-kill "$BMM_PID" "$PEG_PID" "$VALIDATOR2_PID" 2>/dev/null || true
-wait "$BMM_PID" "$PEG_PID" "$VALIDATOR2_PID" 2>/dev/null || true
-OPEN_ADDRESS="$(new_address)"
-"$D" withdraw --solana-rpc-url "$SOLANA_URL" --program-id "$PROGRAM_ID" \
-  --user "$USER_KEY" --sats 1000000 --fee-sats "$WITHDRAW_FEE_SATS" \
-  --address "$OPEN_ADDRESS" --network regtest
-books_close
-OPEN_INDEX=$(( $(bridge_value "withdrawals") - 1 ))
-OPEN_RECORD="$(rpc getProgramAccounts "[\"$PROGRAM_ID\",{\"encoding\":\"base64\",\"commitment\":\"confirmed\"}]" \
-  | python3 -c 'import json,sys; [print(a["pubkey"], a["account"]["lamports"], a["account"]["data"][0]) for a in json.load(sys.stdin)["result"] if a["account"]["space"] != 275]')"
-[ "$(printf '%s\n' "$OPEN_RECORD" | grep -c .)" = 1 ] || fail "the chain holds these withdrawal records: $OPEN_RECORD"
-# A halted node casts no vote, so its `confirmed` stays behind. The cursor
-# reads `processed`, as the migration does.
-cursor() {
-  "$D" bridge-state --solana-rpc-url "$1" --program-id "$PROGRAM_ID" --processed \
-    | grep -E "^(pegged lamports|deposit high water|withdrawals|credited height|credited block|credit index|stranded lamports)"
-}
-bmm_counters() {
-  "$D" bridge-state --solana-rpc-url "$SOLANA_URL" --program-id "$PROGRAM_ID" --processed \
-    | grep -E "^(bmm paid total|bmm next height)"
-}
-CURSOR_BEFORE="$(cursor "$SOLANA_URL")"
-DOWN_BEFORE="$(lamports_of "$DOWN_PUBKEY")"
-USER_BEFORE="$(lamports_of "$USER_PUBKEY")"
-echo "withdrawal $OPEN_INDEX stays open; the user holds $USER_BEFORE lamports"
-BMM_BEFORE="$(bmm_counters)"
-OLD_SLOT="$("$SOLANA" -u "$SOLANA_URL" slot --commitment processed)"
-kill "$VALIDATOR_PID"
-wait "$VALIDATOR_PID" 2>/dev/null || true
-
-step "migration: the halted chain goes into a new genesis"
-LEDGER="$ROOT/ledger" KEYS="$ROOT/keys" RPC_PORT="$SOLANA_RPC_PORT" \
-  GOSSIP_PORT="$SOLANA_GOSSIP_PORT" XDP=0 HALT=1 \
-  NETWORK=regtest ENFORCER_URL="$ENFORCER_URL" SIDECHAIN_SLOT="$SLOT" \
-  BMM_CONFIRMATIONS="$BMM_CONFIRMATIONS" ALLOW_PRIVATE_ADDR=1 \
-  nohup bash "$REPO/genesis/run-validator.sh" > "$ROOT/validator-halted.log" 2>&1 &
-HALTED_PID=$!
-PIDS+=("$HALTED_PID")
-# The node replays its ledger first. It then stands still at the last slot,
-# at or after the slot where the old validator stopped.
-HALT_SLOT=0
-for _ in $(seq 1 120); do
-  kill -0 "$HALTED_PID" 2>/dev/null || fail "the halted validator stopped"
-  HALT_SLOT="$("$SOLANA" -u "$SOLANA_URL" slot --commitment processed 2>/dev/null || echo 0)"
-  [ "$HALT_SLOT" -ge "$OLD_SLOT" ] && break
-  sleep 2
-done
-[ "$HALT_SLOT" -ge "$OLD_SLOT" ] || fail "the halted node replayed only to slot $HALT_SLOT, not $OLD_SLOT"
-sleep 10
-[ "$("$SOLANA" -u "$SOLANA_URL" slot --commitment processed)" = "$HALT_SLOT" ] || fail "the halted chain still makes blocks"
-echo "the old validator stopped at slot $OLD_SLOT, and the halted node stands still at slot $HALT_SLOT"
-[ "$(cursor "$SOLANA_URL")" = "$CURSOR_BEFORE" ] || fail "the halted node shows another cursor"
-[ "$(bmm_counters)" = "$BMM_BEFORE" ] || fail "the halted node shows other BMM counters"
-grep -q "takes the answer of its first run" "$ROOT/validator-halted.log" \
-  || fail "the halted node replayed no settle with the answer of its first run"
-echo "PASS: the halted node replayed from the genesis through the settles of the dropped eCash blocks"
-OLD_RPC="$SOLANA_URL" LEDGER="$ROOT/ledger-new" KEYS="$ROOT/keys" STATE="$ROOT/state.json" \
-  ENFORCER_URL="$ENFORCER_URL" SIDECHAIN_SLOT="$SLOT" NETWORK=regtest DAEMON="$D" \
-  DEPOSIT_CONFIRMATIONS="$DEPOSIT_CONFIRMATIONS" BMM_SKIP_BLOCKS=2 \
-  bash "$REPO/scripts/migrate-genesis.sh" | tee "$ROOT/migrate.log"
-kill "$HALTED_PID"
-wait "$HALTED_PID" 2>/dev/null || true
-
-step "migration: the new chain starts"
-LEDGER="$ROOT/ledger-new" KEYS="$ROOT/keys" RPC_PORT="$SOLANA_RPC_PORT" \
-  GOSSIP_PORT="$SOLANA_GOSSIP_PORT" XDP=0 \
-  NETWORK=regtest ENFORCER_URL="$ENFORCER_URL" SIDECHAIN_SLOT="$SLOT" \
-  BMM_CONFIRMATIONS="$BMM_CONFIRMATIONS" ALLOW_PRIVATE_ADDR=1 \
-  nohup bash "$REPO/genesis/run-validator.sh" > "$ROOT/validator-new.log" 2>&1 &
-VALIDATOR_PID=$!
-PIDS+=("$VALIDATOR_PID")
-HEALTHY=no
-for _ in $(seq 1 90); do
-  if rpc getHealth '[]' 2>/dev/null | grep -q '"result":"ok"'; then
-    HEALTHY=yes
-    break
-  fi
-  kill -0 "$VALIDATOR_PID" 2>/dev/null || fail "the new validator stopped"
-  sleep 2
-done
-[ "$HEALTHY" = yes ] || fail "the new chain did not become healthy"
-NEW_GENESIS="$("$SOLANA" -u "$SOLANA_URL" genesis-hash)"
-[ "$NEW_GENESIS" != "$GENESIS_HASH" ] || fail "the new chain has the old genesis"
-echo "the new chain $NEW_GENESIS runs at slot $("$SOLANA" -u "$SOLANA_URL" slot)"
-
-[ "$(cursor "$SOLANA_URL")" = "$CURSOR_BEFORE" ] || {
-  printf 'before:\n%s\nafter:\n%s\n' "$CURSOR_BEFORE" "$(cursor "$SOLANA_URL")" >&2
-  fail "the cursor did not carry over"
-}
-echo "PASS: the cursor carried over:"
-printf '%s\n' "$CURSOR_BEFORE"
-[ "$(lamports_of "$USER_PUBKEY")" = "$USER_BEFORE" ] || fail "the user balance did not carry over"
-[ "$(lamports_of "$DOWN_PUBKEY")" = "$DOWN_BEFORE" ] || fail "the second balance did not carry over"
-echo "PASS: the balances carried over: $USER_BEFORE and $DOWN_BEFORE lamports"
-NEW_RECORD="$(rpc getProgramAccounts "[\"$PROGRAM_ID\",{\"encoding\":\"base64\",\"commitment\":\"confirmed\"}]" \
-  | python3 -c 'import json,sys; [print(a["pubkey"], a["account"]["lamports"], a["account"]["data"][0]) for a in json.load(sys.stdin)["result"] if a["account"]["space"] != 275]')"
-[ "$NEW_RECORD" = "$OPEN_RECORD" ] || fail "the open withdrawal record did not carry over"
-echo "PASS: open withdrawal $OPEN_INDEX carried over byte for byte"
-books_close
-echo "PASS: the books close on the new chain"
-
-step "migration: the new chain credits only new deposits, and pays the open withdrawal"
-BEFORE_OPEN="$(received "$OPEN_ADDRESS")"
-PEGGED_BEFORE="$(bridge_value "pegged lamports")"
-start_peg
-start_bid_loop
-NEW_SATS=700000
-NEW_PUBKEY="$("$D" seed-pubkey --mnemonic-file "$MNEMONIC_FILE" --account 2 | awk '{print $2}')"
-deposit --pubkey "$NEW_PUBKEY" --sats "$NEW_SATS"
-"$D" mine $E --blocks $((DEPOSIT_CONFIRMATIONS + 2)) --address "$COINBASE" >/dev/null
-for _ in $(seq 1 60); do
-  [ "$(lamports_of "$NEW_PUBKEY")" = $((NEW_SATS * 10)) ] && break
-  sleep 3
-done
-[ "$(lamports_of "$NEW_PUBKEY")" = $((NEW_SATS * 10)) ] || fail "the new chain did not credit the new deposit"
-# The peg can close the open record in these blocks, and the user then gets
-# its rent back. So the pegged count proves that no old deposit came again.
-[ "$(bridge_value "pegged lamports")" = $((PEGGED_BEFORE + NEW_SATS * 10)) ] || \
-  fail "the pegged count went from $PEGGED_BEFORE to $(bridge_value "pegged lamports")"
-[ "$(lamports_of "$DOWN_PUBKEY")" = "$DOWN_BEFORE" ] || fail "the new chain credited an old deposit again"
-echo "PASS: the new chain credited the new deposit, and no old deposit again"
-for _ in $(seq 1 40); do
-  [ "$(received "$OPEN_ADDRESS")" != "$BEFORE_OPEN" ] && break
-  "$D" mine $E --blocks 1 --address "$COINBASE" >/dev/null
-  sleep 4
-done
-[ "$(received "$OPEN_ADDRESS")" != "$BEFORE_OPEN" ] || fail "the open withdrawal was never paid"
-books_close
-echo "PASS: eCash paid the migrated withdrawal, and the books close"
-
 echo
-echo "PASS: the peg, BMM, BMM through the JSON-RPC, the reorg cases, and the migration all work, and the books close."
+echo "PASS: the peg, BMM, BMM through the JSON-RPC, and the reorg cases all work, and the books close."

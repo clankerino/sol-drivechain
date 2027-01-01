@@ -120,13 +120,6 @@ VOTE_ARGS=(
 if [ -n "${NO_VOTE:-}" ]; then
   VOTE_ARGS=(--no-voting)
 fi
-# A node with HALT replays its ledger, then makes no vote and no block, so the
-# chain stands still at its last slot. A migration reads the old chain there.
-LEADER_ARGS=(--no-wait-for-vote-to-start-leader)
-if [ -n "${HALT:-}" ]; then
-  VOTE_ARGS=(--no-voting)
-  LEADER_ARGS=()
-fi
 
 # The default filter drops every message of the BMM crates, the root moves,
 # and the BMM restart.
@@ -144,7 +137,6 @@ exec "$AGAVE_VALIDATOR" \
   ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} \
   --rpc-port "$RPC_PORT" \
   --gossip-port "$GOSSIP_PORT" \
-  ${LEADER_ARGS[@]+"${LEADER_ARGS[@]}"} \
   $NO_XDP \
   ${JOIN_ARGS[@]+"${JOIN_ARGS[@]}"} \
   --no-poh-speed-test \

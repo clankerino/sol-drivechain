@@ -5,7 +5,7 @@ use clap::{Parser, Subcommand};
 use sol_drivechain_daemon::enforcer::{Declaration, Enforcer};
 use sol_drivechain_daemon::network::PegNetwork;
 use sol_drivechain_daemon::proto::mainchain::AckAllProposalsPolicy;
-use sol_drivechain_daemon::{address, bmm, books, bridge, credit, genesis, migrate, peg, seed};
+use sol_drivechain_daemon::{address, bmm, books, bridge, credit, genesis, peg, seed};
 use solana_sdk::{pubkey::Pubkey, signature::read_keypair_file, signer::Signer as _};
 
 /// The lamport count of one SOL.
@@ -203,29 +203,6 @@ enum Command {
         #[arg(long)]
         payer: PathBuf,
     },
-    /// Reads the state of a halted chain into a file for the genesis of its
-    /// successor: the system balances, the withdrawal records, and the deposit
-    /// cursor.
-    MigrateState {
-        /// The RPC of a validator that runs with HALT=1 on the old ledger.
-        #[arg(long)]
-        solana_rpc_url: String,
-        #[arg(long)]
-        program_id: String,
-        #[arg(long)]
-        out: PathBuf,
-        /// Leaves this many lamports of ownerless accounts behind. It must
-        /// equal the count that the export finds.
-        #[arg(long)]
-        accept_ownerless_lamports: Option<u64>,
-    },
-    /// Prints the lamports of one account in a state file, or 0.
-    StateLamports {
-        #[arg(long)]
-        state: PathBuf,
-        #[arg(long)]
-        pubkey: String,
-    },
     /// Credits the deposits of each eCash height in order. Anyone can run it.
     Credit {
         #[arg(long)]
@@ -282,9 +259,7 @@ enum Command {
         declared: DeclarationArgs,
     },
     /// Writes the primordial accounts file: the vault, the treasury, the
-    /// bridge config, the block record, and the oracle. With `--state`, it
-    /// adds the balances, the withdrawal records, and the deposit cursor of a
-    /// halted chain.
+    /// bridge config, the block record, and the oracle.
     Genesis {
         #[arg(long)]
         program_id: String,
@@ -305,15 +280,9 @@ enum Command {
         /// without a pair before the BMM cursor skips it.
         #[arg(long)]
         bmm_skip_blocks: u64,
-        /// The DEX accounts file. A carried account of the same key wins.
+        /// The DEX accounts file.
         #[arg(long)]
         dex_accounts: Option<PathBuf>,
-        /// The bootstrap vote account. No carried account may hold its key.
-        #[arg(long)]
-        bootstrap_vote: Option<String>,
-        /// The bootstrap stake account. No carried account may hold its key.
-        #[arg(long)]
-        bootstrap_stake: Option<String>,
         /// The rent of the genesis. Each account gets its rent-exempt minimum.
         #[arg(long)]
         lamports_per_byte_year: u64,
@@ -328,9 +297,6 @@ enum Command {
         /// credited every deposit through H minus this lag.
         #[arg(long)]
         deposit_lag: u64,
-        /// The state file of a halted chain, from `migrate-state`.
-        #[arg(long)]
-        state: Option<PathBuf>,
         #[arg(long)]
         out: PathBuf,
     },
@@ -547,8 +513,6 @@ enum CliError {
     #[error(transparent)]
     Genesis(#[from] genesis::GenesisError),
     #[error(transparent)]
-    Migrate(#[from] migrate::MigrateError),
-    #[error(transparent)]
     Books(#[from] books::BooksError),
     #[error("the books do not close")]
     BooksOpen,
@@ -556,12 +520,6 @@ enum CliError {
     FeeBelowQuote { fee_sats: u64, quote: u64 },
     #[error("the vault holds less than the supply less the pegged lamports, so no gift is safe")]
     VaultShort,
-    #[error("the state file `{path}` is not valid")]
-    BadState {
-        path: PathBuf,
-        #[source]
-        source: serde_json::Error,
-    },
     #[error("a bid without --block needs --program-id")]
     NoProgramId,
     #[error("the books need --slot")]
@@ -955,78 +913,6 @@ fn main() -> Result<(), CliError> {
             println!("sent {gift} lamports to the vault, and withdrawals are open");
             Ok(())
         }
-        Command::MigrateState {
-            solana_rpc_url,
-            program_id,
-            out,
-            accept_ownerless_lamports,
-        } => {
-            let program_id = parse_pubkey(&program_id)?;
-            let state = runtime.block_on(async {
-                let rpc =
-                    solana_rpc_client::nonblocking::rpc_client::RpcClient::new(solana_rpc_url);
-                Ok::<_, CliError>(
-                    migrate::export(&rpc, &program_id, accept_ownerless_lamports).await?,
-                )
-            })?;
-            let body =
-                serde_json::to_string_pretty(&state).map_err(|source| CliError::BadState {
-                    path: out.clone(),
-                    source,
-                })?;
-            std::fs::write(&out, body).map_err(|source| CliError::Write {
-                path: out.clone(),
-                source,
-            })?;
-            let copied: u64 = state
-                .balances
-                .values()
-                .chain(state.accounts.iter().map(|account| &account.lamports))
-                .fold(0, |sum, lamports| sum.saturating_add(*lamports));
-            println!("slot              {}", state.slot);
-            println!("pegged lamports   {}", state.cursor.pegged_lamports);
-            println!("credited height   {}", state.cursor.credited_height);
-            println!(
-                "credited block    {}",
-                bitcoin::BlockHash::from_byte_array(state.cursor.credited_block)
-            );
-            println!("credit index      {}", state.cursor.credit_index);
-            println!("deposit high water {}", state.cursor.deposit_high_water);
-            println!("withdrawals       {}", state.cursor.withdrawal_count);
-            println!(
-                "open withdrawals  {}",
-                state
-                    .cursor
-                    .withdrawal_count
-                    .saturating_sub(state.cursor.paid_through)
-            );
-            println!("carried accounts  {}", state.accounts.len());
-            println!("system accounts   {}", state.balances.len());
-            println!(
-                "copied lamports   {copied}, and {} in programs and sysvars that the genesis \
-                 makes again, of a supply of {}",
-                state.fixed_lamports, state.supply_lamports
-            );
-            println!(
-                "ownerless lamports {}, which no program can spend",
-                state.ownerless_lamports
-            );
-            println!("the state is in {}", out.display());
-            Ok(())
-        }
-        Command::StateLamports { state, pubkey } => {
-            let state = read_state(&state)?;
-            let pubkey = parse_pubkey(&pubkey)?;
-            println!(
-                "{}",
-                state
-                    .balances
-                    .get(&pubkey.to_string())
-                    .copied()
-                    .unwrap_or(0)
-            );
-            Ok(())
-        }
         Command::Credit {
             network,
             enforcer_url,
@@ -1106,13 +992,10 @@ fn main() -> Result<(), CliError> {
             float_lamports,
             bmm_skip_blocks,
             dex_accounts,
-            bootstrap_vote,
-            bootstrap_stake,
             lamports_per_byte_year,
             ecash_start_height,
             deposit_confirmations,
             deposit_lag,
-            state,
             out,
         } => {
             let params = genesis::Params {
@@ -1128,12 +1011,7 @@ fn main() -> Result<(), CliError> {
                 ecash_start_height,
                 deposit_confirmations,
                 deposit_lag,
-                bootstrap_keys: [
-                    bootstrap_vote.as_deref().map(parse_pubkey).transpose()?,
-                    bootstrap_stake.as_deref().map(parse_pubkey).transpose()?,
-                ],
             };
-            let state = state.as_ref().map(read_state).transpose()?;
             let extra = match &dex_accounts {
                 Some(path) => {
                     let text = std::fs::read_to_string(path).map_err(|source| CliError::Read {
@@ -1144,7 +1022,7 @@ fn main() -> Result<(), CliError> {
                 }
                 None => Vec::new(),
             };
-            let accounts = genesis::accounts(&params, state.as_ref(), &extra)?;
+            let accounts = genesis::accounts(&params, &extra)?;
             std::fs::write(&out, genesis::yaml(&accounts)).map_err(|source| CliError::Write {
                 path: out.clone(),
                 source,
@@ -1169,22 +1047,9 @@ fn main() -> Result<(), CliError> {
                     account.pubkey, account.lamports
                 );
             }
-            if let Some(state) = &state {
-                println!(
-                    "the state of slot {} adds {} balances and {} carried accounts",
-                    state.slot,
-                    state.balances.len(),
-                    state.accounts.len()
-                );
-            }
             println!(
                 "D is {deposit_confirmations}, the lag is {deposit_lag}, and BMM settles from \
-                 eCash height {}",
-                ecash_start_height.max(
-                    state
-                        .as_ref()
-                        .map_or(0, |state| state.cursor.bmm_next_height)
-                )
+                 eCash height {ecash_start_height}"
             );
             println!("{} accounts are in {}", accounts.len(), out.display());
             Ok(())
@@ -1555,17 +1420,6 @@ fn activation_request(slot: u8, declared: &Declaration) -> String {
 
 fn parse_pubkey(text: &str) -> Result<Pubkey, CliError> {
     Pubkey::from_str(text).map_err(|_| CliError::NotAPubkey(text.to_owned()))
-}
-
-fn read_state(path: &PathBuf) -> Result<migrate::State, CliError> {
-    let text = std::fs::read_to_string(path).map_err(|source| CliError::Read {
-        path: path.clone(),
-        source,
-    })?;
-    serde_json::from_str(&text).map_err(|source| CliError::BadState {
-        path: path.clone(),
-        source,
-    })
 }
 
 /// Publishes `pair` unless `withhold`, and sends `bid` only after the

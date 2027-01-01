@@ -91,14 +91,10 @@ jobs:
         if: failure()
         run: |
           for log in "$HOME/peg-regtest/validator.log" "$HOME/peg-regtest/peg.log" \
-                     "$HOME/peg-regtest/validator-halted.log" \
                      "$HOME/peg-regtest/bitcoin-stack/enforcer/enforcer.log"; do
             echo "== $log =="
             grep -av datapoint "$log" 2>/dev/null | tail -60 || echo "(absent)"
           done
-          echo "== errors of the halted node =="
-          grep -aE " (ERROR|WARN) " "$HOME/peg-regtest/validator-halted.log" 2>/dev/null \
-            | grep -av datapoint | tail -60 || echo "(absent)"
           echo "== the second validator =="
           grep -av datapoint "$HOME/peg-regtest/validator2.log" 2>/dev/null | tail -60 || echo "(absent)"
           echo "== errors, panics, and BMM lines of the second validator =="
