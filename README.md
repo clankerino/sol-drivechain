@@ -563,7 +563,7 @@ Pass `wsEndpoint`, because a wallet guesses the websocket address from the
 http one, and a path proxy breaks that guess.
 
 The genesis hash names the cluster:
-`CdMqfpSXrZwJt5ckZmzQ6CtHGrwE3AsURa8uueYQMvcQ`.
+`5g1vt24uLmNdDTCGg1suTAtEiP141Fk9175G9MCRCdCU`.
 
 Every wallet prints the unit as SOL. One SOL is one BTC here.
 
