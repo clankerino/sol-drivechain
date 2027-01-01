@@ -9,7 +9,8 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  AGAVE_VERSION: v4.5.2
+  AGAVE_CLI: v5.0.0-beta.0
+  CARGO_BUILD_SBF: 4.6.0
 
 jobs:
   check-lint-test:
@@ -26,8 +27,12 @@ jobs:
 
       - name: Install the Agave CLI
         run: |
-          sh -c "$(curl -sSfL https://release.anza.xyz/${AGAVE_VERSION}/install)"
+          sh -c "$(curl -sSfL https://release.anza.xyz/${AGAVE_CLI}/install)"
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+
+      - name: Install cargo-build-sbf
+        # No Agave 5 release carries it.
+        run: cargo install cargo-build-sbf@${CARGO_BUILD_SBF} --locked
 
       - name: Show the tool versions
         run: |
