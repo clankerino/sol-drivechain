@@ -126,6 +126,18 @@ PROGRAM_ID="$(cat "$ROOT/keys/bridge-program.pubkey")"
 step "the Bitcoin node and the enforcer"
 ROOT="$ROOT/bitcoin-stack" bash "$HERE/regtest.sh" start
 
+step "claim sidechain slot $SLOT"
+"$D" propose-slot $E >/dev/null
+COINBASE="$(new_address)"
+"$D" mine $E --blocks 1 --address "$COINBASE" >/dev/null
+"$D" ack-slot $E >/dev/null
+"$D" mine $E --blocks 6 --address "$COINBASE" >/dev/null
+"$D" status $E | grep -E "^slot $SLOT " || fail "slot $SLOT did not activate"
+
+step "fund the enforcer wallet"
+"$D" mine $E --blocks 101 --address "$COINBASE" >/dev/null
+sleep 3
+
 step "the Solana chain"
 # The genesis writes the bridge config: BMM settles from this eCash height,
 # and the credits start after it.
@@ -183,14 +195,16 @@ echo "PASS: the genesis holds 432000 slots per epoch"
 step "Votor confirms each slot, and only a BMM checkpoint moves finalized"
 slot_at() { "$SOLANA" -u "$SOLANA_URL" slot --commitment "$1"; }
 CONFIRMED_START="$(slot_at confirmed)"
-sleep 10
+sleep 30
 CONFIRMED_END="$(slot_at confirmed)"
 FINALIZED_START="$(slot_at finalized)"
-[ $((CONFIRMED_END - CONFIRMED_START)) -ge 10 ] \
-  || fail "confirmed went from $CONFIRMED_START to $CONFIRMED_END in 10 s"
+# A slot takes 5 s.
+CONFIRMED_SLOTS=$((CONFIRMED_END - CONFIRMED_START))
+[ "$CONFIRMED_SLOTS" -ge 4 ] && [ "$CONFIRMED_SLOTS" -le 8 ] \
+  || fail "confirmed went from $CONFIRMED_START to $CONFIRMED_END in 30 s"
 [ "$FINALIZED_START" -lt "$CONFIRMED_END" ] \
   || fail "finalized is at $FINALIZED_START before a checkpoint, confirmed at $CONFIRMED_END"
-echo "PASS: confirmed went from $CONFIRMED_START to $CONFIRMED_END in 10 s, and finalized stays at $FINALIZED_START"
+echo "PASS: confirmed went from $CONFIRMED_START to $CONFIRMED_END in 30 s, and finalized stays at $FINALIZED_START"
 
 step "the bridge config and the block record come from the genesis"
 "$D" bridge-state --solana-rpc-url "$SOLANA_URL" --program-id "$PROGRAM_ID"
@@ -201,18 +215,6 @@ RECORD="$(rpc getAccountInfo '["BmmB1ocks1111111111111111111111111111111111",{"e
 [ "$RECORD" = "$(rpc getMinimumBalanceForRentExemption '[229376]' | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"])') Sysvar1111111111111111111111111111111111111 229376" ] \
   || fail "the block record is $RECORD"
 echo "PASS: the genesis holds the config, and the block record is rent-exempt at its size: $RECORD"
-
-step "claim sidechain slot $SLOT"
-"$D" propose-slot $E >/dev/null
-COINBASE="$(new_address)"
-"$D" mine $E --blocks 1 --address "$COINBASE" >/dev/null
-"$D" ack-slot $E >/dev/null
-"$D" mine $E --blocks 6 --address "$COINBASE" >/dev/null
-"$D" status $E | grep -E "^slot $SLOT " || fail "slot $SLOT did not activate"
-
-step "fund the enforcer wallet"
-"$D" mine $E --blocks 101 --address "$COINBASE" >/dev/null
-sleep 3
 
 step "a wallet from the BitWindow seed phrase"
 # The public BIP39 test phrase. It holds no money anywhere.
@@ -298,7 +300,8 @@ for _ in $(seq 1 30); do
   FINALIZED_MOVED="$(slot_at finalized)"
   [ "$FINALIZED_MOVED" -gt "$FINALIZED_START" ] && break
   "$D" mine $E --blocks 1 --address "$COINBASE" >/dev/null
-  sleep 3
+  # The credits take one height per slot, so the blocks come slower.
+  sleep 10
 done
 [ "$FINALIZED_MOVED" -gt "$FINALIZED_START" ] || fail "no BMM checkpoint moved finalized from $FINALIZED_START"
 CONFIRMED_NOW="$(slot_at confirmed)"
@@ -360,9 +363,9 @@ echo "PASS: the genesis float cannot peg out"
   --address "$PAYOUT_ADDRESS" --network regtest
 
 step "mine until the bundle pays"
-for _ in $(seq 1 40); do
+for _ in $(seq 1 60); do
   "$D" mine $E --blocks 1 --address "$COINBASE" >/dev/null
-  sleep 4
+  sleep 10
   AFTER_SATS="$(received "$PAYOUT_ADDRESS")"
   [ "$AFTER_SATS" != "$BEFORE_SATS" ] && break
 done
@@ -691,7 +694,7 @@ DEEP_SETTLED_SLOT="$("$SOLANA" -u "$SOLANA_URL" slot --commitment processed)"
 FINALIZED_SLOT=0
 for _ in $(seq 1 40); do
   kill -0 "$BMM_PID" 2>/dev/null || { tail -30 "$ROOT/bmm.log" >&2; fail "the BMM loop stopped before finality"; }
-  sleep 3
+  sleep 10
   earn_fees
   "$D" mine $E --blocks 1 --address "$COINBASE" >/dev/null
   FINALIZED_SLOT="$("$SOLANA" -u "$SOLANA_URL" slot --commitment finalized)"
