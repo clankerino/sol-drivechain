@@ -5,7 +5,7 @@ use clap::{Parser, Subcommand};
 use sol_drivechain_daemon::enforcer::{Declaration, Enforcer};
 use sol_drivechain_daemon::network::PegNetwork;
 use sol_drivechain_daemon::proto::mainchain::AckAllProposalsPolicy;
-use sol_drivechain_daemon::{address, bmm, books, bridge, credit, genesis, peg, seed};
+use sol_drivechain_daemon::{address, bmm, books, bridge, credit, genesis, peg, rpc_proxy, seed};
 use solana_keypair::read_keypair_file;
 use solana_pubkey::Pubkey;
 use solana_signer::Signer as _;
@@ -426,6 +426,24 @@ enum Command {
         #[arg(long)]
         no_bid: bool,
     },
+    /// Serves the Solana JSON-RPC in front of a validator. It answers
+    /// `getTokenAccountsByOwner` and `getTokenAccountsByDelegate` from its own
+    /// index, and passes every other request to the validator.
+    RpcProxy {
+        #[arg(long)]
+        listen: std::net::SocketAddr,
+        #[arg(long, default_value = "http://127.0.0.1:8899")]
+        solana_rpc_url: String,
+        /// The index file. The proxy makes it when it is not there.
+        #[arg(long)]
+        index_file: PathBuf,
+        #[arg(long, default_value_t = 1_000)]
+        interval_ms: u64,
+        /// A token account that the genesis holds. No block writes it, so a
+        /// new index reads it at the start.
+        #[arg(long)]
+        genesis_token_account: Vec<String>,
+    },
     /// Runs the peg. It credits deposits, it proposes withdrawal bundles, and
     /// it marks the paid withdrawals.
     Run {
@@ -528,6 +546,8 @@ enum CliError {
     NoSlot,
     #[error("no recorded block passed rule 3 for eCash height {height} in {secs} seconds")]
     NoBidBlock { height: u64, secs: u64 },
+    #[error(transparent)]
+    RpcProxy(#[from] rpc_proxy::ProxyError),
 }
 
 fn main() -> Result<(), CliError> {
@@ -1286,6 +1306,26 @@ fn main() -> Result<(), CliError> {
                 no_bid,
             };
             runtime.block_on(bmm::run(settings, keypair))?;
+            Ok(())
+        }
+        Command::RpcProxy {
+            listen,
+            solana_rpc_url,
+            index_file,
+            interval_ms,
+            genesis_token_account,
+        } => {
+            let settings = rpc_proxy::Settings {
+                listen,
+                solana_rpc_url,
+                index_file,
+                interval: Duration::from_millis(interval_ms.max(1)),
+                genesis_token_accounts: genesis_token_account
+                    .iter()
+                    .map(|account| parse_pubkey(account))
+                    .collect::<Result<_, _>>()?,
+            };
+            runtime.block_on(rpc_proxy::run(settings))?;
             Ok(())
         }
     }
