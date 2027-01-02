@@ -40,6 +40,8 @@ pub const MAX_KEYS_PER_READ: usize = 100;
 const SLOTS_PER_STEP: u64 = 2_000;
 const BLOCK_READS_AT_ONCE: usize = 16;
 const SAVE_INTERVAL: Duration = Duration::from_secs(60);
+/// Agave 5 has version 1 transactions, and a block read fails on a version above this.
+const MAX_TRANSACTION_VERSION: u8 = u8::MAX;
 
 pub fn is_token_program(program: &Pubkey) -> bool {
     *program == TOKEN_PROGRAM || *program == TOKEN_2022_PROGRAM
@@ -449,7 +451,7 @@ async fn written_token_accounts(upstream: &Upstream, slot: u64) -> Result<Vec<Pu
                 "encoding": "json",
                 "transactionDetails": "accounts",
                 "rewards": false,
-                "maxSupportedTransactionVersion": 0,
+                "maxSupportedTransactionVersion": MAX_TRANSACTION_VERSION,
                 "commitment": "confirmed",
             }]),
         )
