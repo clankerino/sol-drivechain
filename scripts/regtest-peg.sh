@@ -398,6 +398,14 @@ earn_fees() {
   done
 }
 
+step "a transfer pays the genesis fee of 10 lamports per signature"
+USER_BEFORE="$(lamports_of "$USER_PUBKEY")"
+"$SOLANA" -u "$SOLANA_URL" transfer --keypair "$USER_KEY" "$ORACLE_PUBKEY" 0.000000001 >/dev/null
+USER_AFTER="$(lamports_of "$USER_PUBKEY")"
+[ $((USER_BEFORE - USER_AFTER)) = 11 ] || \
+  fail "a 1 lamport transfer took $((USER_BEFORE - USER_AFTER)) lamports, not 1 + 10"
+echo "PASS: a 1 lamport transfer with one signature took 11 lamports"
+
 # A second validator with no vote proves the replay side of the pre-check. It
 # marks a block dead if its own enforcer answers another way.
 step "a second validator joins and replays"
