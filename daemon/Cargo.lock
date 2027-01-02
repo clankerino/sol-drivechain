@@ -2742,9 +2742,11 @@ dependencies = [
  "prost-build",
  "prost-types",
  "protox",
+ "reqwest",
  "serde",
  "serde_json",
  "solana-account",
+ "solana-account-decoder-client-types",
  "solana-commitment-config",
  "solana-instruction 4.0.0",
  "solana-keypair",
@@ -2762,6 +2764,7 @@ dependencies = [
  "tonic-prost-build",
  "tracing",
  "tracing-subscriber",
+ "zstd",
 ]
 
 [[package]]

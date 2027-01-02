@@ -28,9 +28,11 @@ ed25519-dalek-bip32 = "0.3.0"
 futures = "0.3.34"
 prost = "0.14.4"
 prost-types = "0.14.4"
+reqwest = { version = "0.12.28", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.151"
 solana-account = "5.4.0"
+solana-account-decoder-client-types = "=5.0.0-beta.0"
 solana-commitment-config = "3.1.1"
 solana-instruction = "4.0.0"
 solana-keypair = "4.0.1"
@@ -42,11 +44,12 @@ solana-signer = "4.0.0"
 solana-transaction = "6.0.0"
 solana-transaction-error = "4.1.0"
 thiserror = "2.0.20"
-tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "fs", "io-util"] }
 tonic = "0.14.6"
 tonic-prost = "0.14.6"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+zstd = "0.14.6"
 
 [build-dependencies]
 prost = "0.14.4"
