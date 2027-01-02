@@ -441,17 +441,19 @@ below 1 SOL.
    address that gossip names, so set `RPC_BIND_ADDRESS` to an address that the
    peers reach, and open the RPC port to them. A node whose RPC nobody reaches
    gets each pair only from its own bidder.
-4. Start the node. It takes the genesis and a snapshot from the RPC of the
-   entrypoint, and then it follows the chain.
+4. Start the node. It finds the peers through the gossip of the entrypoint,
+   and downloads the genesis and a snapshot from the RPC port that gossip
+   names for a peer, 89.167.45.85:8899 for the known validator. Then it
+   follows the chain. If the node reaches no such port, it cannot start.
 
 ```sh
 mkdir -p ~/sol-drivechain/ledger
 LEDGER=~/sol-drivechain/ledger KEYS=~/sol-drivechain/keys NETWORK=ecash \
 ENFORCER_URL=http://127.0.0.1:50051 SIDECHAIN_SLOT=8 \
 RPC_BIND_ADDRESS=0.0.0.0 \
-ENTRYPOINT=204.168.254.113:8001 \
-KNOWN_VALIDATOR=<identity of the entrypoint> \
-EXPECTED_GENESIS_HASH=<genesis hash of the chain> \
+ENTRYPOINT=89.167.45.85:8001 \
+KNOWN_VALIDATOR=8ViREnFAj3zP6Ra1rDwRt3UsHu7brk2CC5f9FZTEkn3Y \
+EXPECTED_GENESIS_HASH=5v46qbJF3mu8eBGXsqN4Ra1VnHsvv7WdDX6dNuXEry2Y \
 bash genesis/run-validator.sh
 ```
 
@@ -465,7 +467,9 @@ bash genesis/run-validator.sh
    the pairs and settles. Without `--no-bid`, it bids from the enforcer
    wallet.
 
-Read the genesis hash from the chain: `solana -u <rpc> genesis-hash`.
+`KNOWN_VALIDATOR` is the identity of the entrypoint. The node takes only a
+snapshot whose hash that validator publishes in gossip. It stops if the
+genesis hash is not `EXPECTED_GENESIS_HASH`.
 
 A validator advertises the address that it binds. The first validator of a
 chain has no entrypoint, so it cannot learn its own address. Its operator sets
@@ -566,7 +570,7 @@ Pass `wsEndpoint`, because a wallet guesses the websocket address from the
 http one, and a path proxy breaks that guess.
 
 The genesis hash names the cluster:
-`5g1vt24uLmNdDTCGg1suTAtEiP141Fk9175G9MCRCdCU`.
+`5v46qbJF3mu8eBGXsqN4Ra1VnHsvv7WdDX6dNuXEry2Y`.
 
 Every wallet prints the unit as SOL. One SOL is one BTC here.
 
