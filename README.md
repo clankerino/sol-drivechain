@@ -288,7 +288,7 @@ moves the cursor to H + 1:
   not in the block record, or it fails rule 3.
 - A commitment at height H that no pair matches holds the cursor until
   `credited_height` reaches H + `bmm_skip_blocks`, 6 eCash blocks
-  (`BMM_SKIP_BLOCKS` in `build-genesis.sh`), and 300 slots, about 2
+  (`BMM_SKIP_BLOCKS` in `build-genesis.sh`), and 300 slots, about 25
   minutes, passed since the cursor reached H (`SKIP_GRACE_SLOTS`). After
   that, any settle of the height moves past it and pays nothing. Each skip
   starts a new grace, so a leader cannot skip a row of heights in a backlog
@@ -337,9 +337,9 @@ A settle or a credit that the bridge refuses from its config alone runs at
 once, fails, and pays its fee. A leader drops a "not ready" settle or credit,
 and the daemon sends it again in its next round, 2 seconds later. When the
 local preflight passes but the view of the leader lags, the send waits until
-its blockhash expires, about one minute, before the next try. A replay does
-not wait for a late eCash block, because a wait passes the 400 ms skip
-timeout of Votor. The node clears the slot and replays it again after the
+its blockhash expires, about 12 minutes, before the next try. A replay does
+not wait for a late eCash block, because a wait passes the skip
+timeout of Votor, 400 ms after the slot time. The node clears the slot and replays it again after the
 next change of its view, or after one second. Until then, Votor can vote to
 skip the slot. While the enforcer does not answer, the view says "never" for
 no block, so no block is dead. A leader needs two more blocks than replay, so
@@ -381,17 +381,17 @@ signet have no values here, so the scripts ask for each one.
 sidechain slot (`SIDECHAIN_SLOT`), N, and K into `BmmParams`. Every
 validator reads the same genesis, so every validator uses the same values.
 
-`build-genesis.sh` sets 432000 slots per epoch (`SLOTS_PER_EPOCH`), about 2
+`build-genesis.sh` sets 432000 slots per epoch (`SLOTS_PER_EPOCH`), about 25
 days. A node drops each block more than half an epoch above its root, and the
 leader schedule ends one epoch after the root. A bidder that wins every
 auction can name old banks that still pass rule 3, so the root can lag up to
 lag + D + K eCash blocks, 51 blocks or about 8.5 hours on eCash. Half an epoch
-is 24 hours.
+is 12.5 days.
 An existing chain cannot change the value.
 
 ## Finality
 
-- **Confirmed** comes in about one second. It is the Votor root: the newest
+- **Confirmed** comes in about one slot, 5 seconds. It is the Votor root: the newest
   block with a Finalize certificate of the stake. A bid commits only to such a
   block. A payment waits for `finalized`, because eCash has the last word.
 - **Finalized** is the BMM root: the newest block on the chosen branch with a
@@ -579,7 +579,7 @@ own Solana chain, then it claims a slot, pegs in, and pegs out. Last, a second
 validator joins, and a BMM loop bids until a win settles and pays the
 treasury. More stages prove the hard cases:
 
-- Votor moves `confirmed` by about one slot each second, and only a BMM
+- Votor moves `confirmed` by one slot each 5 seconds, and only a BMM
   checkpoint moves `finalized`, which never passes `confirmed`.
 - A settle for a block that is not N + 2 deep never lands.
 - A settle for a block that a reorg dropped never lands.

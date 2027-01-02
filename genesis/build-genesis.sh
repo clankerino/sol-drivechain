@@ -62,8 +62,25 @@ ORACLE_LAMPORTS="${ORACLE_LAMPORTS:-10000000}"
 ECASH_START_HEIGHT="${ECASH_START_HEIGHT:-}"
 # A validator leads only up to one epoch after its root, and a BMM root comes
 # 30 to 120 minutes after its block. The development default of 8192 slots is
-# about 55 minutes, so the chain stopped. 432000 slots is about 2 days.
+# about 55 minutes, so the chain stopped. 432000 slots is about 25 days.
 SLOTS_PER_EPOCH="${SLOTS_PER_EPOCH:-432000}"
+# Each unrooted bank stays in memory until a BMM root, which waits for an
+# eCash block. A 5 s slot keeps a 2 hour gap at about 1440 banks.
+SLOT_MS="${SLOT_MS:-5000}"
+TICKS_PER_SLOT=64
+if [ $((SLOT_MS * 1000 % TICKS_PER_SLOT)) -ne 0 ]; then
+  echo "error: SLOT_MS $SLOT_MS does not divide into $TICKS_PER_SLOT ticks of whole microseconds." >&2
+  exit 1
+fi
+TICK_MICROS=$((SLOT_MS * 1000 / TICKS_PER_SLOT))
+# A development genesis turns on every feature, and these would set the slot
+# time to 200 ms.
+SLOT_TIME_FEATURES=(
+  iBRL5RuWhw4yqaAZu96RUULHckHTZAoe2b77qaV38JZ
+  iBRLL3k18HST852F1Mf3Lv83waTNQmmqvKDxvYGwQFL
+  iBRLMc81UjRa8fn8A6eE8bJTnRbgQoPTynM51akENCV
+  iBRLjhJnkmDZgNoZRDMW11d8ZV7HvsL3vAyRjZB5npW
+)
 # Heights settle in order. A commitment with no known pair blocks the cursor
 # until the credits pass its height by this many eCash blocks, about one hour,
 # and then any sender moves past it.
@@ -181,6 +198,8 @@ mkdir -p "$LEDGER"
   --ledger "$LEDGER" \
   --cluster-type development \
   --slots-per-epoch "$SLOTS_PER_EPOCH" \
+  --ticks-per-slot "$TICKS_PER_SLOT" \
+  --target-tick-duration "$TICK_MICROS" \
   --bootstrap-validator \
     "$IDENTITY" \
     "$("$SOLANA_KEYGEN" pubkey "$KEYS/validator-vote.json")" \
@@ -194,7 +213,7 @@ mkdir -p "$LEDGER"
   --rent-burn-percentage 0 \
   --lamports-per-byte "$LAMPORTS_PER_BYTE_YEAR" \
   --target-lamports-per-signature "$LAMPORTS_PER_SIGNATURE" \
-  --deactivate-feature "$VAT_FEATURE" \
+  --deactivate-feature "$VAT_FEATURE" "${SLOT_TIME_FEATURES[@]}" \
   --bmm-sidechain-slot "$SIDECHAIN_SLOT" \
   --bmm-confirmations "$BMM_CONFIRMATIONS" \
   --bmm-root-depth "$BMM_ROOT_DEPTH" \
