@@ -12,7 +12,8 @@ REPO="$(cd "$HERE/.." && pwd)"
 
 ROOT="${ROOT:-$HOME/peg-regtest}"
 SLOT="${SLOT:-8}"
-DEPOSIT_SATS="${DEPOSIT_SATS:-5000000}"
+# The user stakes 1 SOL to the second validator, so the deposit holds more.
+DEPOSIT_SATS="${DEPOSIT_SATS:-150000000}"
 WITHDRAW_SATS="${WITHDRAW_SATS:-2000000}"
 WITHDRAW_FEE_SATS="${WITHDRAW_FEE_SATS:-10000}"
 # N: the eCash blocks on top of a block before its settle. The validators and
@@ -464,6 +465,29 @@ done
 [ "$SECOND_UP" = yes ] || { tail -20 "$ROOT/validator2.log" >&2; fail "the second validator never answered"; }
 SECOND_SLOT_BEFORE="$("$SOLANA" -u "$SECOND_URL" slot --commitment processed)"
 echo "the second validator replays at slot $SECOND_SLOT_BEFORE"
+
+step "stake 1 SOL to a vote account of the second validator"
+# Stake v5 asks for a delegation of at least 1 SOL, and the rent reserve of the
+# stake account does not count.
+VOTE2_KEY="$ROOT/keys2/vote2.json"
+STAKE2_KEY="$ROOT/keys2/stake2.json"
+"$SOLANA_KEYGEN" new --no-bip39-passphrase --silent -o "$VOTE2_KEY"
+"$SOLANA_KEYGEN" new --no-bip39-passphrase --silent -o "$STAKE2_KEY"
+# The identity collects the block revenue, so the vote program asks for it to be
+# rent-exempt.
+"$SOLANA" -u "$SOLANA_URL" transfer --keypair "$USER_KEY" --allow-unfunded-recipient \
+  "$ROOT/keys2/validator-identity.json" 0.001 >/dev/null
+"$SOLANA" -u "$SOLANA_URL" create-vote-account --keypair "$USER_KEY" \
+  "$VOTE2_KEY" "$ROOT/keys2/validator-identity.json" "$USER_PUBKEY" >/dev/null
+STAKE_RENT="$(rpc getMinimumBalanceForRentExemption '[200]' | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"])')"
+"$SOLANA" -u "$SOLANA_URL" create-stake-account --keypair "$USER_KEY" \
+  "$STAKE2_KEY" "$(printf '1.%09d' "$STAKE_RENT")" >/dev/null
+"$SOLANA" -u "$SOLANA_URL" delegate-stake --keypair "$USER_KEY" "$STAKE2_KEY" "$VOTE2_KEY" >/dev/null
+DELEGATION="$("$SOLANA" -u "$SOLANA_URL" stake-account "$STAKE2_KEY" --output json \
+  | python3 -c 'import json,sys; s=json.load(sys.stdin); print(s["delegatedVoteAccountAddress"], s["delegatedStake"])')"
+[ "$DELEGATION" = "$("$SOLANA_KEYGEN" pubkey "$VOTE2_KEY") 1000000000" ] \
+  || fail "the stake account holds the delegation $DELEGATION"
+echo "PASS: 1 SOL of stake delegates to the vote account of the second validator"
 
 
 # Each block gives the loop a new tip to bid on, and the loop publishes the

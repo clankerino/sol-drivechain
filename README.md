@@ -312,8 +312,8 @@ rent-exempt, so the runtime never mints its rent.
 
 At least one honest validator with leader slots must exist. Agave takes a
 block only from a scheduled leader, so without one nobody can make the honest
-branch. Our own validator is one. A validator can stake any amount, and stake
-only makes blocks.
+branch. Our own validator is one. A stake delegation holds at least 1 SOL, and
+stake only makes blocks.
 
 ### The Agave fork
 
@@ -429,7 +429,8 @@ chain. Rule 3 still refuses a checkpoint whose bank credited a dropped block.
 ## Join the chain
 
 Anyone can run a validator. The genesis deactivates SIMD-0357, so no vote
-account holds an admission ticket, and a validator can stake any amount.
+account holds an admission ticket. The Stake program v5 refuses a delegation
+below 1 SOL.
 
 1. Take `agave-validator` and `solana-genesis` from a release, or build them
    with `bash patches/build-agave.sh`. A stock Agave forks off at the first
@@ -454,7 +455,8 @@ EXPECTED_GENESIS_HASH=<genesis hash of the chain> \
 bash genesis/run-validator.sh
 ```
 
-5. To vote, create a vote account, peg in Bitcoin, and delegate stake to it.
+5. To vote, create a vote account, peg in Bitcoin, and delegate at least
+   1 SOL of stake to it.
    The stake activates at the next epoch. Stake makes blocks and gives
    `confirmed`, but BMM checkpoints select the branch.
 6. To earn fees, run `daemon bmm --network ecash --max-bid-sats <sats>
@@ -727,6 +729,11 @@ credits start after it.
 
 `build-genesis.sh` asks for `LEDGER`, and it stops when that directory
 exists. `REPLACE_LEDGER=1` deletes it.
+
+The genesis turns on the Core BPF features, so it must hold the Stake, Config,
+Feature Gate, and Address Lookup Table programs. `genesis/fetch-core-bpf-programs.sh`
+gets them with `fetch-core-bpf.sh` of the agave checkout at `AGAVE_DIR`
+(`~/src/agave` by default). `genesis/core-bpf-programs.sha256` pins their bytes.
 
 ```sh
 D=daemon/target/release/sol-drivechain-daemon

@@ -178,6 +178,12 @@ if [ "$DEX" = "1" ]; then
   )
 fi
 
+# The genesis turns on the Core BPF features, so the Stake program and three
+# more live in accounts that the genesis must hold.
+CORE_BPF_LIST="$(bash "$REPO/genesis/fetch-core-bpf-programs.sh")"
+CORE_BPF_FLAGS=()
+while IFS= read -r word; do CORE_BPF_FLAGS+=("$word"); done <<< "$CORE_BPF_LIST"
+
 # The genesis writes the bridge config and the block record, so no
 # transaction creates them and the runtime never mints their rent.
 FLOAT_LAMPORTS=$((BOOTSTRAP_LAMPORTS + STAKE_LAMPORTS + VOTE_LAMPORTS + FAUCET_LAMPORTS))
@@ -219,7 +225,8 @@ mkdir -p "$LEDGER"
   --bmm-root-depth "$BMM_ROOT_DEPTH" \
   --primordial-accounts-file "$REPO/genesis/primordial.yaml" \
   --bpf-program "$PROGRAM_ID" "$LOADER" "$PROGRAM_SO" \
-  ${DEX_FLAGS[@]+"${DEX_FLAGS[@]}"}
+  ${DEX_FLAGS[@]+"${DEX_FLAGS[@]}"} \
+  "${CORE_BPF_FLAGS[@]}"
 
 echo
 echo "the ledger is at $LEDGER"
