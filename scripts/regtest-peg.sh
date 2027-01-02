@@ -270,7 +270,7 @@ start_bid_loop() {
   nohup "$D" bmm --network regtest --enforcer-url "$ENFORCER_URL" --solana-rpc-url "$SOLANA_URL" \
     --slot "$SLOT" --program-id "$PROGRAM_ID" \
     --identity "$ROOT/keys/validator-identity.json" \
-    --confirmations "$BMM_CONFIRMATIONS" --min-bid-sats 1 --max-bid-sats 100000000 --interval-secs 1 \
+    --confirmations "$BMM_CONFIRMATIONS" --max-bid-sats 100000000 --interval-secs 1 \
     >> "$ROOT/bmm.log" 2>&1 &
   BMM_PID=$!
   PIDS+=("$BMM_PID")
@@ -487,7 +487,7 @@ NO_COLOR=1 nohup "$D" bmm --network regtest --enforcer-url "$ENFORCER_URL" \
   --solana-rpc-url "$SOLANA_URL" \
   --slot "$SLOT" --program-id "$PROGRAM_ID" \
   --identity "$ROOT/keys/validator-identity.json" \
-  --confirmations "$BMM_CONFIRMATIONS" --min-bid-sats 1 --max-bid-sats 100000000 --interval-secs 1 \
+  --confirmations "$BMM_CONFIRMATIONS" --max-bid-sats 100000000 --interval-secs 1 \
   --rpc-listen "127.0.0.1:$BMM_RPC_PORT" --no-bid \
   > "$ROOT/bmm-rpc.log" 2>&1 &
 BMM_PID=$!
