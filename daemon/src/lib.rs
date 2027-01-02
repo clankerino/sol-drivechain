@@ -13,6 +13,8 @@ pub mod network;
 pub mod peg;
 pub mod proposals;
 pub mod proto;
+pub mod rpc_proxy;
 pub mod seed;
 pub mod token_index;
+pub mod token_rpc;
 pub mod upstream;
