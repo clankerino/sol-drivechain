@@ -81,7 +81,7 @@ fi
 # A deposit waits 100 eCash blocks, about 17 hours. A restart after a reorg
 # that deep starts from a snapshot at or before the lost slot, so the node
 # keeps snapshots over that whole window. Ten full snapshots, 25000 slots
-# apart, cover about 28 hours.
+# apart, cover about 14 days.
 SNAPSHOT_ARGS=(
   --full-snapshot-interval-slots "${FULL_SNAPSHOT_INTERVAL_SLOTS:-25000}"
   --maximum-full-snapshots-to-retain "${FULL_SNAPSHOTS_TO_RETAIN:-10}"
