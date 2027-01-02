@@ -409,6 +409,30 @@ USER_AFTER="$(lamports_of "$USER_PUBKEY")"
   fail "a 1 lamport transfer took $((USER_BEFORE - USER_AFTER)) lamports, not 1 + 10"
 echo "PASS: a 1 lamport transfer with one signature took 11 lamports"
 
+step "a wallet send: getLatestBlockhash, sendTransaction, getTransaction"
+LATEST="$(rpc getLatestBlockhash '[{"commitment":"confirmed"}]')"
+BLOCKHASH="$(printf '%s' "$LATEST" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["value"]["blockhash"])')"
+LAST_VALID="$(printf '%s' "$LATEST" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["value"]["lastValidBlockHeight"])')"
+HEIGHT="$(rpc getBlockHeight '[{"commitment":"confirmed"}]' | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"])')"
+# 150 blocks of 5 s: a wallet has about 12 minutes to send.
+[ $((LAST_VALID - HEIGHT)) -ge 149 ] && [ $((LAST_VALID - HEIGHT)) -le 151 ] \
+  || fail "the blockhash is valid to height $LAST_VALID at height $HEIGHT"
+RECIPIENT="$("$SOLANA_KEYGEN" new --no-bip39-passphrase --silent --outfile "$ROOT/keys/recipient.json" >/dev/null && "$SOLANA_KEYGEN" pubkey "$ROOT/keys/recipient.json")"
+SEND_START="$(date +%s)"
+SIGNATURE="$("$SOLANA" -u "$SOLANA_URL" transfer --keypair "$USER_KEY" --allow-unfunded-recipient \
+  --blockhash "$BLOCKHASH" --commitment confirmed --output json "$RECIPIENT" 0.000001 \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["signature"])')"
+SEND_SECS=$(($(date +%s) - SEND_START))
+[ "$SEND_SECS" -le 20 ] || fail "the send took $SEND_SECS s to confirm"
+TX="$(rpc getTransaction "[\"$SIGNATURE\",{\"commitment\":\"confirmed\",\"maxSupportedTransactionVersion\":1}]")"
+TX_SLOT="$(printf '%s' "$TX" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["meta"]["err"] is None; print(r["slot"])')" \
+  || fail "getTransaction gives no confirmed success for the send: $TX"
+BLOCK_TIME="$(printf '%s' "$TX" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["blockTime"])')"
+DRIFT=$(($(date +%s) - BLOCK_TIME))
+[ "$DRIFT" -ge -5 ] && [ "$DRIFT" -le 30 ] || fail "the block time $BLOCK_TIME is $DRIFT s off the clock"
+[ "$(lamports_of "$RECIPIENT")" = 1000 ] || fail "the recipient holds $(lamports_of "$RECIPIENT") lamports, not 1000"
+echo "PASS: the send confirmed in $SEND_SECS s at slot $TX_SLOT, block time $DRIFT s ago, blockhash valid for $((LAST_VALID - HEIGHT)) blocks"
+
 # A second validator with no vote proves the replay side of the pre-check. It
 # marks a block dead if its own enforcer answers another way.
 step "a second validator joins and replays"
